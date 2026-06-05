@@ -1,6 +1,10 @@
 # Build output
 amber
 
+# Runtime drive contents (user-supplied files)
+drives/*/*
+!drives/*/.gitkeep
+
 # Test artifacts
 testdata/*.com
 testdata/*.toml
