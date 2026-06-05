@@ -30,15 +30,14 @@ func (b *BDOS) ReadConsoleLine(maxLen int) (string, bool) {
 }
 
 // LoadCOM finds and reads a .COM file from the current drive (then A:).
-// Returns the raw file bytes ready to load into TPA.
+// Returns the raw binary bytes — does NOT trim at 0x1A.
 func (b *BDOS) LoadCOM(name string) ([]byte, error) {
-	// Search current drive, then A: if different
 	searchOrder := []int{b.drive}
 	if b.drive != 0 {
 		searchOrder = append(searchOrder, 0)
 	}
 	for _, drv := range searchOrder {
-		data, err := b.loadFileFromDrive(drv, b.user, name, "COM")
+		data, err := b.loadFileFromDriveOpts(drv, b.user, name, "COM", false)
 		if err == nil {
 			return data, nil
 		}
@@ -46,14 +45,19 @@ func (b *BDOS) LoadCOM(name string) ([]byte, error) {
 	return nil, fmt.Errorf("%s.COM: not found", name)
 }
 
-// LoadFileByName reads a file from a specific drive into memory.
+// LoadCOMFromDrive loads a .COM file from a specific drive index.
+func (b *BDOS) LoadCOMFromDrive(driveIdx int, name string) ([]byte, error) {
+	return b.loadFileFromDriveOpts(driveIdx, b.user, name, "COM", false)
+}
+
+// LoadFileByName reads a text file from a specific drive (trims at 0x1A).
 func (b *BDOS) LoadFileByName(driveIdx, user int, nameExt string) ([]byte, error) {
 	dot := strings.LastIndexByte(nameExt, '.')
 	name, ext := nameExt, ""
 	if dot >= 0 {
 		name, ext = nameExt[:dot], nameExt[dot+1:]
 	}
-	return b.loadFileFromDrive(driveIdx, user, name, ext)
+	return b.loadFileFromDriveOpts(driveIdx, user, name, ext, true)
 }
 
 // ListFiles returns files on a drive matching a wildcard pattern.
@@ -165,6 +169,12 @@ func (b *BDOS) SaveFile(driveIdx, user int, nameExt string, data []byte) error {
 // ----- internal helpers -----
 
 func (b *BDOS) loadFileFromDrive(driveIdx, user int, name, ext string) ([]byte, error) {
+	return b.loadFileFromDriveOpts(driveIdx, user, name, ext, false)
+}
+
+// loadFileFromDriveOpts loads a file. trimEOF=true stops at 0x1A (text files);
+// false loads all allocated records (binary files like .COM).
+func (b *BDOS) loadFileFromDriveOpts(driveIdx, user int, name, ext string, trimEOF bool) ([]byte, error) {
 	d := b.drives[driveIdx]
 	if d == nil {
 		return nil, fmt.Errorf("drive not mounted")
@@ -175,10 +185,21 @@ func (b *BDOS) loadFileFromDrive(driveIdx, user int, name, ext string) ([]byte, 
 		if path == "" {
 			return nil, fmt.Errorf("not found")
 		}
-		return os.ReadFile(path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if trimEOF {
+			for i, b := range data {
+				if b == 0x1A {
+					return data[:i], nil
+				}
+			}
+		}
+		return data, nil
 	}
 
-	// Disk image: read all records
+	// Disk image: read all allocated records
 	var name8 [8]byte
 	var ext3 [3]byte
 	padName(name8[:], name)
@@ -188,19 +209,26 @@ func (b *BDOS) loadFileFromDrive(driveIdx, user int, name, ext string) ([]byte, 
 		return nil, fmt.Errorf("not found")
 	}
 
+	// Count total records from all extents
+	totalRecs := 0
+	for _, e := range entries {
+		totalRecs += int(e.RC)
+	}
+
 	var data []byte
-	for rec := 0; ; rec++ {
+	for rec := 0; rec < totalRecs; rec++ {
 		chunk, err := d.FS.ReadRecord(entries, rec)
 		if err != nil {
 			break
 		}
-		data = append(data, chunk...)
-		// Trim at CP/M EOF marker
-		for i, b := range chunk {
-			if b == 0x1A {
-				return data[:len(data)-len(chunk)+i], nil
+		if trimEOF {
+			for i, b := range chunk {
+				if b == 0x1A {
+					return append(data, chunk[:i]...), nil
+				}
 			}
 		}
+		data = append(data, chunk...)
 	}
 	return data, nil
 }

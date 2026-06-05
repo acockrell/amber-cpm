@@ -264,6 +264,46 @@ func (fs *FS) FindEntries(user int, name [8]byte, ext [3]byte) ([]DirEntry, []in
 	return entries, indices, nil
 }
 
+// ExtractFile reads all data for a named file from a drive.
+// nameExt is "NAME.EXT" or "NAME".
+func ExtractFile(drv *Drive, user int, nameExt string) ([]byte, error) {
+	dot := strings.LastIndexByte(nameExt, '.')
+	name, ext := nameExt, ""
+	if dot >= 0 {
+		name, ext = nameExt[:dot], nameExt[dot+1:]
+	}
+	var n8 [8]byte
+	var e3 [3]byte
+	for i := 0; i < 8 && i < len(name); i++ {
+		n8[i] = name[i]
+	}
+	for i := 0; i < 3 && i < len(ext); i++ {
+		e3[i] = ext[i]
+	}
+	// space-pad
+	for i := len(name); i < 8; i++ {
+		n8[i] = ' '
+	}
+	for i := len(ext); i < 3; i++ {
+		e3[i] = ' '
+	}
+
+	entries, _, err := drv.FS.FindEntries(user, n8, e3)
+	if err != nil || len(entries) == 0 {
+		return nil, fmt.Errorf("%s: not found", nameExt)
+	}
+
+	var data []byte
+	for rec := 0; ; rec++ {
+		chunk, err := drv.FS.ReadRecord(entries, rec)
+		if err != nil {
+			break
+		}
+		data = append(data, chunk...)
+	}
+	return data, nil
+}
+
 // HostPath translates a CP/M filename to a host filesystem path.
 // Files are stored as "NAME.EXT" (uppercase) in the drive directory.
 // User areas > 0 are stored in subdirectory "user{N}/".

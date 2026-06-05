@@ -31,6 +31,9 @@ type BDOS struct {
 
 	// warmBoot is called when the system should restart the CCP
 	warmBoot func()
+
+	// Trace logs every BDOS call to stderr when true
+	Trace bool
 }
 
 // Drive wraps a DiskImage with its filesystem and parameters.
@@ -63,9 +66,11 @@ func (b *BDOS) Mount(driveIdx int, drv *disk.Drive) {
 func (b *BDOS) Dispatch() {
 	fn := int(b.cpu.C)
 
-	// Only A is cleared by default; HL is only modified by functions
-	// that explicitly return a value in it. Programs depend on BC/DE/IX/IY
-	// surviving a BDOS call.
+	if b.Trace {
+		fmt.Fprintf(os.Stderr, "BDOS fn%-3d  DE=%04X BC=%04X A=%02X\n",
+			fn, b.cpu.DE(), b.cpu.BC(), b.cpu.A)
+	}
+
 	b.cpu.A = 0
 
 	switch fn {
@@ -150,6 +155,10 @@ func (b *BDOS) Dispatch() {
 		b.fnSetRandomRecord()
 
 	// CP/M 3 extended
+	case 49:
+		b.fnSCB()
+	case 50:
+		b.fnGetSetDateTime()
 	case 60:
 		b.fnMultiSector()
 	case 98:

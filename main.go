@@ -19,6 +19,7 @@ func main() {
 	configPath := flag.String("config", "cpm.toml", "path to configuration file")
 	comFile    := flag.String("run", "", "run a .COM file directly (bypasses CCP)")
 	bootDrive  := flag.String("boot", "", "boot from disk image on given drive letter (e.g. a)")
+	trace      := flag.Bool("trace", false, "log every BDOS call to stderr")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -32,6 +33,7 @@ func main() {
 
 	diskIO := bios.NewDiskIO(mem)
 	b      := bdos.New(z80, mem, nil)
+	b.Trace = *trace
 
 	// Mount drives from config
 	for letter, dcfg := range cfg.Drives {
@@ -43,7 +45,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("drive %s: %v", letter, err)
 		}
-		drv := disk.NewDrive(img, 0)
+		drv := disk.NewDrive(img, dcfg.SystemTracks)
 		b.Mount(idx, drv)
 		diskIO.Mount(idx, drv)
 	}

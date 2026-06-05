@@ -234,3 +234,15 @@ func installIOHandlers(z80 *cpu.CPU, h Handlers) {
 func SetDriveUser(mem *memory.Memory, drive, user int) {
 	mem.Write(AddrDrivUser, byte(drive|(user<<4)))
 }
+
+// SetDateTime writes the current date/time into the system page at 0x0058.
+// CP/M 3 programs on the Osborne Executive read the clock from this location
+// (set by the BIOS from the hardware real-time clock during boot).
+// Format: [days_lo, days_hi, hour_bcd, min_bcd, sec_bcd]
+func SetDateTime(mem *memory.Memory, days uint16, hour, min, sec byte) {
+	mem.Write(0x0058, byte(days))
+	mem.Write(0x0059, byte(days>>8))
+	mem.Write(0x005A, hour)
+	mem.Write(0x005B, min)
+	// Note: 0x005C is FCB1 drive byte — stop at 0x005B (4 bytes)
+}

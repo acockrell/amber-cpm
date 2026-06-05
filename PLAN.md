@@ -157,7 +157,20 @@ Milestone verified: boots to `A>`, DIR lists files, TYPE displays content, wildc
 6. BIOS now handles: CONST, CONIN, CONOUT, HOME, SELDSK, SETTRK, SETSEC, SETDMA, READ, WRITE,
    SECTRAN, SELMEM, SETBNK, MOVE ✓
 
-All tests passing. CCP smoke test passes. Next: real-world testing with Osborne Executive disk images.
+All tests passing. CCP smoke test passes.
+
+## Real Disk Image Testing (Osborne Executive)
+
+Three Osborne Executive IMD images (Disk01-03) successfully mounted and read.
+Key fixes discovered through real-world testing:
+- `disk/drive.go`: auto-detect system tracks (Osborne uses 3); `system_tracks` config key added
+- `bdos/api.go`: binary .COM files must NOT be trimmed at 0x1A (CP/M text EOF marker)
+- `ccp/ccp.go`: FCB name/ext bytes must be space-filled (0x20), not zero-filled
+- `bdos/cpm3.go`: fn49 mode=0x00 is SET (returns old value 0); mode=0xFF is GET
+- `bdos/cpm3.go`: fn50 B=0xFF fills 5-byte date/time buffer at DE
+- `bios/bios.go`: system clock written to 0x0058 in Z80 system page at program launch
+
+DATE.COM from Disk02 runs and shows correct month/day/time. Year display shows "<6" instead of "26" — confirmed Y2K bug in the 1983 program. Next: test DUMP, SID, ED, PIP.
 
 ---
 

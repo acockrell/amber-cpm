@@ -90,6 +90,15 @@ func (c *CCP) execute(line string) {
 		return
 	}
 
+	// Drive switch: "A:", "B:", etc.
+	if len(cmd) == 2 && cmd[1] == ':' {
+		d := cmd[0]
+		if d >= 'A' && d <= 'P' {
+			c.bdos.SetDriveUser(int(d-'A'), c.currentUser())
+			return
+		}
+	}
+
 	switch cmd {
 	case "DIR":
 		c.cmdDIR(args)
@@ -108,9 +117,32 @@ func (c *CCP) execute(line string) {
 	}
 }
 
-// runCOM finds and executes a .COM file in the current drive (then A:).
+func (c *CCP) currentUser() int {
+	_, user := c.bdos.DriveUser()
+	return user
+}
+
+// runCOM finds and executes a .COM file.
+// name may have a drive prefix ("C:DUMP") or be bare ("DUMP").
 func (c *CCP) runCOM(name, args string) {
-	data, err := c.bdos.LoadCOM(name)
+	// Resolve drive prefix on command name
+	comName := name
+	explicitDrive := -1
+	if len(name) >= 3 && name[1] == ':' {
+		d := name[0]
+		if d >= 'A' && d <= 'P' {
+			explicitDrive = int(d - 'A')
+		}
+		comName = name[2:]
+	}
+
+	var data []byte
+	var err error
+	if explicitDrive >= 0 {
+		data, err = c.bdos.LoadCOMFromDrive(explicitDrive, comName)
+	} else {
+		data, err = c.bdos.LoadCOM(comName)
+	}
 	if err != nil {
 		fmt.Printf("\r\n%s?\r\n", name)
 		return
@@ -139,6 +171,9 @@ func (c *CCP) runCOM(name, args string) {
 	// Re-install BIOS traps (TPA clear may have wiped 0x0000–0x0007)
 	bios.Init(c.mem, c.cpu, c.biosHandlers)
 
+	// Update system clock in Z80 system page before launch
+	c.bdos.UpdateSystemClock()
+
 	// Run program
 	c.cpu.SP = addrSP
 	c.cpu.PC = addrTPA
@@ -165,12 +200,10 @@ func splitCommand(line string) (string, string) {
 }
 
 // setupFCBs builds FCB1 (0x005C) and FCB2 (0x006C) from the argument string.
+// Name/ext bytes are space-filled (0x20) per CP/M convention; control bytes are zero.
 func setupFCBs(mem *memory.Memory, b *bdos.BDOS, args string) {
-	// Zero both FCBs
-	for i := uint16(0); i < 36; i++ {
-		mem.Write(addrFCB1+i, 0)
-		mem.Write(addrFCB2+i, 0)
-	}
+	initFCB(mem, addrFCB1)
+	initFCB(mem, addrFCB2)
 
 	parts := strings.Fields(args)
 	drive, user := b.DriveUser()
@@ -180,6 +213,17 @@ func setupFCBs(mem *memory.Memory, b *bdos.BDOS, args string) {
 	}
 	if len(parts) > 1 {
 		fillFCB(mem, addrFCB2, parts[1], drive, user)
+	}
+}
+
+// initFCB writes an empty FCB: drive=0, name/ext=spaces, all other bytes=0.
+func initFCB(mem *memory.Memory, addr uint16) {
+	mem.Write(addr, 0) // drive
+	for i := uint16(1); i <= 11; i++ {
+		mem.Write(addr+i, 0x20) // name + ext: space-padded
+	}
+	for i := uint16(12); i < 36; i++ {
+		mem.Write(addr+i, 0) // EX, S1, S2, RC, AL, CR, R: zero
 	}
 }
 

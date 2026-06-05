@@ -10,6 +10,7 @@ testdata/*.com
 testdata/*.toml
 
 # Disk images (often large, user-supplied)
+disks/
 *.img
 *.imd
 *.td0

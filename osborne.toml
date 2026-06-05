@@ -1,0 +1,19 @@
+machine = "osborne-executive"
+
+[drives.a]
+type         = "imd"
+path         = "disks/Disk01.IMD"
+readonly     = true
+system_tracks = 3
+
+[drives.b]
+type         = "imd"
+path         = "disks/Disk02.IMD"
+readonly     = true
+system_tracks = 3
+
+[drives.c]
+type         = "imd"
+path         = "disks/Disk03.IMD"
+readonly     = true
+system_tracks = 3
