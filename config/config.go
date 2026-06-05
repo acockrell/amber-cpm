@@ -40,49 +40,45 @@ type Config struct {
 
 // Load reads the config file at path, applies machine profile defaults,
 // then overlays any explicit values from the file.
+//
+// Precedence (highest first): TOML explicit values → machine profile → "generic" profile.
 func Load(path string) (*Config, error) {
-	cfg := defaults()
+	// Start empty so zero values mean "not set by TOML"
+	cfg := &Config{Drives: map[string]DriveConfig{}}
 
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("reading config: %w", err)
 	}
-
 	if err == nil {
 		if _, err := toml.Decode(string(data), cfg); err != nil {
 			return nil, fmt.Errorf("parsing config: %w", err)
 		}
 	}
 
-	// Apply machine profile as base defaults (profile values only fill
-	// fields that were not set in the TOML file).
-	if cfg.Machine != "" {
-		profile, ok := GetMachine(cfg.Machine)
-		if !ok {
-			return nil, fmt.Errorf("unknown machine profile %q", cfg.Machine)
-		}
-		if cfg.CPU.SpeedMHz == 0 {
-			cfg.CPU.SpeedMHz = profile.CPUSpeedMHz
-		}
-		if cfg.Display.Columns == 0 {
-			cfg.Display.Columns = profile.Columns
-		}
-		if cfg.Display.Rows == 0 {
-			cfg.Display.Rows = profile.Rows
-		}
-		if cfg.Display.Terminal == "" {
-			cfg.Display.Terminal = profile.Terminal
-		}
+	// Resolve machine profile (default: "generic")
+	machine := cfg.Machine
+	if machine == "" {
+		machine = "generic"
+	}
+	profile, ok := GetMachine(machine)
+	if !ok {
+		return nil, fmt.Errorf("unknown machine profile %q", machine)
+	}
+
+	// Fill zero/empty fields from profile
+	if cfg.CPU.SpeedMHz == 0 {
+		cfg.CPU.SpeedMHz = profile.CPUSpeedMHz
+	}
+	if cfg.Display.Columns == 0 {
+		cfg.Display.Columns = profile.Columns
+	}
+	if cfg.Display.Rows == 0 {
+		cfg.Display.Rows = profile.Rows
+	}
+	if cfg.Display.Terminal == "" {
+		cfg.Display.Terminal = profile.Terminal
 	}
 
 	return cfg, nil
-}
-
-func defaults() *Config {
-	return &Config{
-		Machine: "generic",
-		CPU:     CPUConfig{SpeedMHz: 4.0},
-		Display: DisplayConfig{Columns: 80, Rows: 24, Terminal: "ansi"},
-		Drives:  map[string]DriveConfig{},
-	}
 }
