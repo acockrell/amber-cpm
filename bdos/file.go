@@ -542,9 +542,6 @@ func (b *BDOS) fnSetRandomRecord() {
 // fn98: Free Blocks — no-op (returns 0 = OK).
 func (b *BDOS) fnFreeBlocks() { b.setReturnByte(0) }
 
-// fn105: Parse Filename — stub; returns 0xFFFF (error).
-func (b *BDOS) fnParseFilename() { b.setReturnWord(0xFFFF) }
-
 // fn110: Set Exception Handler — no-op.
 func (b *BDOS) fnSetExceptionHandler() {}
 

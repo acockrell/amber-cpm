@@ -24,14 +24,23 @@ const (
 
 // CCP is the Console Command Processor.
 type CCP struct {
-	bdos *bdos.BDOS
-	cpu  *cpu.CPU
-	mem  *memory.Memory
+	bdos        *bdos.BDOS
+	cpu         *cpu.CPU
+	mem         *memory.Memory
+	biosHandlers bios.Handlers
 }
 
 // New creates a CCP instance.
 func New(b *bdos.BDOS, z80 *cpu.CPU, mem *memory.Memory) *CCP {
-	return &CCP{bdos: b, cpu: z80, mem: mem}
+	c := &CCP{bdos: b, cpu: z80, mem: mem}
+	c.biosHandlers = bios.Handlers{
+		BDOS:     b.Dispatch,
+		WarmBoot: c.WarmBoot,
+		CONST:    func() byte { return b.ConsoleStatus() },
+		CONIN:    func() byte { return b.ConsoleIn() },
+		CONOUT:   func(ch byte) { b.ConsoleOut(ch) },
+	}
+	return c
 }
 
 // Run is the main CCP loop. Returns when stdin is closed.
@@ -128,7 +137,7 @@ func (c *CCP) runCOM(name, args string) {
 	setupFCBs(c.mem, c.bdos, args)
 
 	// Re-install BIOS traps (TPA clear may have wiped 0x0000–0x0007)
-	bios.Init(c.mem, c.cpu, c.bdos.Dispatch, c.WarmBoot)
+	bios.Init(c.mem, c.cpu, c.biosHandlers)
 
 	// Run program
 	c.cpu.SP = addrSP

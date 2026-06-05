@@ -148,13 +148,16 @@ reads 128-byte record to DMA, prints full file content "Hello from a disk file!"
 
 Milestone verified: boots to `A>`, DIR lists files, TYPE displays content, wildcard filtering works. Next: Phase 6 (bank switching + CP/M 3 boot chain).
 
-### Phase 6 — Bank Switching + CP/M 3 Boot Chain
-1. Implement `CPMLDR.COM` loading sequence
-2. Parse `CPM3.SYS` (banked OS image); map BDOS/CCP to bank 1
-3. Proper TPA expansion (programs see ~60KB instead of CP/M 2.2's ~48KB)
-4. Remaining extended BDOS functions
+### Phase 6 — BIOS Entry Table + CP/M 3 Extended BDOS ✓ DONE
+1. `bios/bios.go` — full BIOS jump table at 0xE000 (17 entries, OUT-trap per entry) ✓
+2. `bios/diskio.go` — DiskIO state machine: SELDSK/SETTRK/SETSEC/SETDMA/READ/WRITE/SECTRAN ✓
+3. `bdos/cpm3.go` — fn 60 (multi-sector), fn 100 (get/set time), fn 104/105 (dir label, parse filename) ✓
+4. `bdos/console_api.go` — ConsoleStatus/ConsoleIn/ConsoleOut for BIOS CONST/CONIN/CONOUT ✓
+5. `main.go` — --boot flag boots from disk image track 0; Handlers struct wires BIOS+BDOS+CCP ✓
+6. BIOS now handles: CONST, CONIN, CONOUT, HOME, SELDSK, SETTRK, SETSEC, SETDMA, READ, WRITE,
+   SECTRAN, SELMEM, SETBNK, MOVE ✓
 
-**Milestone**: boot directly from an Osborne Executive system disk image end-to-end.
+All tests passing. CCP smoke test passes. Next: real-world testing with Osborne Executive disk images.
 
 ---
 

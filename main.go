@@ -17,7 +17,8 @@ import (
 
 func main() {
 	configPath := flag.String("config", "cpm.toml", "path to configuration file")
-	comFile := flag.String("run", "", "run a .COM file directly (bypasses CCP)")
+	comFile    := flag.String("run", "", "run a .COM file directly (bypasses CCP)")
+	bootDrive  := flag.String("boot", "", "boot from disk image on given drive letter (e.g. a)")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -26,10 +27,11 @@ func main() {
 	}
 
 	mem := memory.New()
-	z80 := cpu.New(mem)
+	z80  := cpu.New(mem)
 	z80.Reset()
 
-	b := bdos.New(z80, mem, nil) // warm boot set below after CCP is created
+	diskIO := bios.NewDiskIO(mem)
+	b      := bdos.New(z80, mem, nil)
 
 	// Mount drives from config
 	for letter, dcfg := range cfg.Drives {
@@ -37,59 +39,94 @@ func main() {
 		if idx < 0 {
 			log.Fatalf("invalid drive letter %q", letter)
 		}
-
-		var img disk.DiskImage
-		switch dcfg.Type {
-		case "hostfs":
-			img, err = disk.OpenHostFS(dcfg.Path, dcfg.ReadOnly)
-		case "imd", "td0", "img", "dsk", "hd", "ima":
-			var geom *disk.Geometry
-			if dcfg.Geometry.Tracks > 0 {
-				g := disk.Geometry{
-					Tracks:     dcfg.Geometry.Tracks,
-					Heads:      dcfg.Geometry.Heads,
-					Sectors:    dcfg.Geometry.Sectors,
-					SectorSize: dcfg.Geometry.SectorSize,
-				}
-				geom = &g
-			}
-			img, err = disk.Open(dcfg.Path, dcfg.ReadOnly, geom)
-		default:
-			log.Fatalf("drive %s: unknown type %q", letter, dcfg.Type)
-		}
+		img, err := openImage(dcfg)
 		if err != nil {
 			log.Fatalf("drive %s: %v", letter, err)
 		}
-		b.Mount(idx, disk.NewDrive(img, 0))
+		drv := disk.NewDrive(img, 0)
+		b.Mount(idx, drv)
+		diskIO.Mount(idx, drv)
 	}
 
 	shell := ccp.New(b, z80, mem)
-
-	// Wire warm boot to CCP
 	b.SetWarmBoot(shell.WarmBoot)
 
-	// Install BIOS traps
-	bios.Init(mem, z80, b.Dispatch, shell.WarmBoot)
+	// Build BIOS handler set
+	h := diskIO.Handlers()
+	h.BDOS     = b.Dispatch
+	h.WarmBoot = shell.WarmBoot
+	h.CONST    = func() byte { return b.ConsoleStatus() }
+	h.CONIN    = func() byte { return b.ConsoleIn() }
+	h.CONOUT   = func(ch byte) { b.ConsoleOut(ch) }
+
+	bios.Init(mem, z80, h)
 
 	fmt.Fprintf(os.Stderr, "amber CP/M 3 — %s  %.1f MHz\n",
 		cfg.Machine, cfg.CPU.SpeedMHz)
 
-	if *comFile != "" {
-		// Direct .COM execution — load and run, then exit
-		data, err := os.ReadFile(*comFile)
-		if err != nil {
-			log.Fatalf("load %s: %v", *comFile, err)
-		}
-		mem.Load(0x0100, data)
-		z80.SP = 0xF000
-		z80.PC = 0x0100
-		for !z80.Halted {
-			z80.Step()
-		}
-		return
-	}
+	switch {
+	case *comFile != "":
+		runCOM(z80, mem, *comFile)
 
-	shell.Run()
+	case *bootDrive != "":
+		idx := driveIndex(*bootDrive)
+		if idx < 0 {
+			log.Fatalf("invalid boot drive %q", *bootDrive)
+		}
+		bootFromDisk(z80, mem, diskIO, idx)
+
+	default:
+		shell.Run()
+	}
+}
+
+// runCOM loads a .COM file directly into TPA and executes it.
+func runCOM(z80 *cpu.CPU, mem *memory.Memory, path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		log.Fatalf("load %s: %v", path, err)
+	}
+	mem.Load(0x0100, data)
+	z80.SP = 0xF000
+	z80.PC = 0x0100
+	for !z80.Halted {
+		z80.Step()
+	}
+}
+
+// bootFromDisk loads the bootstrap sector from the given drive and executes it.
+// The bootstrap is expected to use BIOS calls to load CPMLDR.COM.
+func bootFromDisk(z80 *cpu.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveIdx int) {
+	data, err := diskIO.ReadBootTrack(driveIdx)
+	if err != nil {
+		log.Fatalf("boot: %v", err)
+	}
+	mem.Load(0x0100, data)
+	z80.SP = 0xF000
+	z80.PC = 0x0100
+	fmt.Fprintf(os.Stderr, "Booting from drive %c...\n", 'A'+driveIdx)
+	for !z80.Halted {
+		z80.Step()
+	}
+}
+
+func openImage(dcfg config.DriveConfig) (disk.DiskImage, error) {
+	switch dcfg.Type {
+	case "hostfs":
+		return disk.OpenHostFS(dcfg.Path, dcfg.ReadOnly)
+	default:
+		var geom *disk.Geometry
+		if dcfg.Geometry.Tracks > 0 {
+			g := disk.Geometry{
+				Tracks:     dcfg.Geometry.Tracks,
+				Heads:      dcfg.Geometry.Heads,
+				Sectors:    dcfg.Geometry.Sectors,
+				SectorSize: dcfg.Geometry.SectorSize,
+			}
+			geom = &g
+		}
+		return disk.Open(dcfg.Path, dcfg.ReadOnly, geom)
+	}
 }
 
 func driveIndex(letter string) int {

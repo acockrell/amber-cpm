@@ -150,8 +150,18 @@ func (b *BDOS) Dispatch() {
 		b.fnSetRandomRecord()
 
 	// CP/M 3 extended
+	case 60:
+		b.fnMultiSector()
 	case 98:
 		b.fnFreeBlocks()
+	case 100:
+		b.fnGetSetTime()
+	case 101:
+		b.fnSetPassword()
+	case 102:
+		b.fnGetSetSysPwd()
+	case 104:
+		b.fnGetSetDirLabel()
 	case 105:
 		b.fnParseFilename()
 	case 110:
