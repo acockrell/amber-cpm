@@ -1,0 +1,297 @@
+# Plan: CP/M 3.0 Emulator in Go (Osborne Executive target)
+
+## Context
+
+Re-implementing CP/M 3.0 (CP/M Plus) as a Go application, targeting late-generation Z80 machines — primarily the Osborne Executive (1983). Goal: run real CP/M 3.0 software from period disk images (TD0/IMD format). cpmulator only supports CP/M 2.2 and host-FS drive mapping; this project targets CP/M 3 with real disk image support.
+
+---
+
+## Target Machine: Osborne Executive
+
+| Spec | Value |
+|------|-------|
+| CPU | Zilog Z80A @ 4 MHz |
+| RAM | 64–128 KB (bank-switched, up to 384 KB) |
+| Disk | 5.25" SSDD, 40 tracks, 1 head, 5 sectors/track, 1024 bytes/sector = 160 KB |
+| OS | CP/M Plus (CP/M 3.0) |
+| Display | 80×24 monochrome |
+| Disk image formats | TD0 (TeleDisk), IMD (ImageDisk) |
+
+Secondary targets: Amstrad PCW, TRS-80 Model 4, Commodore 128 — all run CP/M 3.0 on Z80.
+
+---
+
+## CP/M 3.0 vs 2.2 — Key Differences
+
+- **Banked memory**: BDOS/CCP bank-switched out, giving TPA nearly full 64KB
+- **Boot chain**: ROM → `CPMLDR.COM` → `CPM3.SYS` → CCP (4-stage vs 1-stage)
+- **Larger BDOS**: ~6KB resident (vs 2.2's ~3KB), rest banked
+- **Timestamps**: File create/access/modify times in directory entries
+- **New BDOS functions**: ~40 additional syscalls (fn 35–161), including BDOS #110
+- **OS-level disk buffering & deblocking**: BDOS handles sector buffering internally
+
+---
+
+## Memory Layout (CP/M 3.0 banked)
+
+```
+Bank 0 (common) — always visible:
+  0x0000–0x00FF  System page (jump vectors, FCB scratch)
+  0x0005         CALL → BDOS trap
+  0x0100–0xFDFF  TPA (nearly full 64KB due to banking)
+
+Bank 1 (OS bank) — switched in for syscalls:
+  BDOS           ~6KB resident portion
+  CCP            Console Command Processor
+  BIOS           Hardware abstraction stubs
+```
+
+In practice for emulation: implement bank switching as swappable memory regions; CP/M 3 programs expect TPA to extend much further than 2.2.
+
+---
+
+## Package Structure
+
+```
+cpm/
+├── main.go
+├── config/
+│   ├── config.go        # Load/parse cpm.toml; Config struct
+│   └── machines.go      # Built-in machine profiles (Osborne Executive, Kaypro 10, etc.)
+├── cpu/
+│   ├── z80.go           # CPU struct, all Z80 registers, Run loop
+│   ├── opcodes.go       # 0x00–0xFF dispatch
+│   ├── opcodes_cb.go    # 0xCB: bit/rotate/shift
+│   ├── opcodes_ed.go    # 0xED: block ops, I/O, misc
+│   ├── opcodes_dd.go    # 0xDD: IX register
+│   ├── opcodes_fd.go    # 0xFD: IY register
+│   └── flags.go         # S,Z,H,P/V,N,C flag helpers
+├── memory/
+│   ├── memory.go        # 64KB logical address space + bank switching
+│   └── banks.go         # Bank 0/1 switching logic
+├── disk/
+│   ├── image.go         # DiskImage interface + geometry struct
+│   ├── imd.go           # ImageDisk (.IMD) parser
+│   ├── td0.go           # TeleDisk (.TD0) parser
+│   ├── img.go           # Raw sector (.IMG/.HD) support — floppy and hard disk
+│   └── fs.go            # CP/M 3 filesystem: extents, allocation, block sizing
+├── bios/
+│   └── bios.go          # BIOS stubs; console, disk primitives
+├── bdos/
+│   ├── bdos.go          # Dispatcher: C register → handler
+│   ├── console.go       # Fn 0–11: console I/O
+│   ├── file.go          # Fn 13–35: file ops
+│   ├── disk.go          # Fn 13–14,24–31: disk management
+│   ├── cpm3.go          # Fn 35–161: CP/M 3 extended functions
+│   ├── timestamps.go    # CP/M 3 date/time stamping
+│   └── fcb.go           # FCB struct + CP/M 3 extended FCB
+├── ccp/
+│   ├── ccp.go           # Shell loop, command parsing
+│   └── commands.go      # DIR, ERA, REN, TYPE, SAVE, USER + CP/M 3 additions
+└── drives/              # Fallback host-FS drives for development
+    └── a/
+```
+
+---
+
+## Implementation Order
+
+### Phase 1 — Z80 CPU Core ✓ DONE
+1. `memory/memory.go` — 64KB byte array, Read8/Write8/Read16/Write16 ✓
+2. `memory/banks.go` — bank register, swap OS bank in/out on BDOS trap ✓
+3. `cpu/z80.go` — full register set: AF, BC, DE, HL, IX, IY, SP, PC, AF', BC', DE', HL', I, R, WZ ✓
+4. `cpu/flags.go` — flag bit helpers ✓
+5. `cpu/opcodes.go` — base opcodes + prefixes ✓
+6. `cpu/opcodes_cb.go`, `opcodes_ed.go`, `opcodes_dd.go`, `opcodes_fd.go` ✓
+7. `config/config.go`, `config/machines.go` — TOML config + machine profiles ✓
+
+All 7 CPU unit tests pass. Next: Zexall validation, then Phase 2 (disk image parsing).
+
+### Phase 2 — Disk Image Parsing ✓ DONE
+1. `disk/image.go` — `DiskImage` interface + `Open()` dispatcher ✓
+2. `disk/imd.go` — full ImageDisk (.IMD) parser incl. compressed sectors ✓
+3. `disk/td0.go` — TeleDisk (.TD0) parser incl. LZSS decompression + RLE sector encoding ✓
+4. `disk/img.go` — raw flat sector images with geometry validation ✓
+5. `disk/hostfs.go` — host filesystem virtual drive ✓
+6. `disk/fs.go` — CP/M 3 filesystem: DPB derivation, directory entries, timestamps, block allocation ✓
+
+7 disk tests pass. Next: Phase 3 (BDOS trap + console I/O).
+
+### Phase 3 — BDOS Trap + Core I/O ✓ DONE
+1. `bios/bios.go` — OUT hooks at 0x0000/0x0005; port 0=BDOS, port 1=warm boot ✓
+2. `bdos/bdos.go` — dispatcher; fn 0–12,13–14,24–29,31–32 ✓
+3. `bdos/console.go` — fn 1–12 console I/O; raw terminal mode via golang.org/x/term ✓
+4. `bdos/fcb.go` — FCB read/write, filename parsing, wildcard matching ✓
+5. `bdos/disk.go` — drive select/login vector/DMA/user stubs ✓
+6. `bdos/file.go` — file op stubs (return 0xFF; Phase 4 implementation) ✓
+7. `disk/drive.go` — Drive wrapper with DPB ✓
+8. `main.go` — wired up; -run flag loads .COM directly into TPA ✓
+
+Milestone verified: `testdata/hello.com` prints "Hello from amber!" via BDOS fn 9. Next: Phase 4 (file system + BDOS file ops).
+
+### Phase 4 — File System + BDOS File Ops
+1. `bdos/file.go` — fn 15–23 (open, close, search, delete, read/write sequential, make, rename)
+2. `bdos/disk.go` — fn 13,14,24–31 (reset, select, login vector, DMA, disk params)
+3. `bdos/cpm3.go` — CP/M 3 extended: fn 35 (compute file size), fn 60 (multi-sector I/O), timestamps (fn 100–104)
+4. `bdos/timestamps.go` — CP/M 3 date/time encoding (days since 31 Dec 1977, BCD seconds)
+
+**Milestone**: `PIP.COM` copies a file between drives from a real disk image.
+
+### Phase 5 — CCP Shell
+1. `ccp/ccp.go` — boot from `CPM3.SYS` or stub CCP; prompt, line input, tokenize
+2. `ccp/commands.go` — DIR (with timestamps), ERA, TYPE, REN, SAVE, USER
+3. Load `.COM` into TPA at 0x0100, FCB at 0x005C, jump; on return restart CCP
+
+**Milestone**: boot to `A>`, run DIR showing files with timestamps, load and run `MBASIC.COM`.
+
+### Phase 6 — Bank Switching + CP/M 3 Boot Chain
+1. Implement `CPMLDR.COM` loading sequence
+2. Parse `CPM3.SYS` (banked OS image); map BDOS/CCP to bank 1
+3. Proper TPA expansion (programs see ~60KB instead of CP/M 2.2's ~48KB)
+4. Remaining extended BDOS functions
+
+**Milestone**: boot directly from an Osborne Executive system disk image end-to-end.
+
+---
+
+## FCB (CP/M 3 extended — 36 bytes + optional date stamp)
+
+```go
+type FCB struct {
+    Drive  byte     // 0: 0=default, 1-16=A-P
+    Name   [8]byte  // 1-8
+    Ext    [3]byte  // 9-11; high bits = attributes (RO, SYS, Archive)
+    Ex     byte     // 12: extent low
+    S1     byte     // 13: reserved
+    S2     byte     // 14: extent high
+    RC     byte     // 15: record count
+    AL     [16]byte // 16-31: block allocation
+    CR     byte     // 32: current record
+    R      [3]byte  // 33-35: random record number
+    // CP/M 3 date stamps appended in directory (not in FCB itself)
+}
+```
+
+---
+
+## Hard Disk Support
+
+CP/M 3 supports hard disks natively — geometry is abstracted by the BIOS, so the OS treats hard disks identically to floppies with different parameters. No extra architecture required beyond correct geometry handling.
+
+**Block size scales with disk capacity** (selected automatically in `disk/fs.go`):
+
+| Disk size | Block size | Block pointer |
+|-----------|-----------|---------------|
+| < 256 KB  | 1 KB      | 8-bit         |
+| < 512 KB  | 2 KB      | 8-bit         |
+| < 2 MB    | 2 KB      | 16-bit        |
+| < 8 MB    | 4 KB      | 16-bit        |
+| up to ~512 MB | 16 KB | 16-bit       |
+
+**Convention**: drives A:–B: floppy, C:–P: hard disk partitions (each up to ~8MB with 4KB blocks).
+
+**Machines with CP/M 3 + hard disk**: Kaypro 10 (10 MB, Z80), Osborne Executive (optional external HD), TRS-80 Model 4 with Profile HD.
+
+Hard disk images use the same raw `.IMG` format as floppies — just larger, with geometry specified in config.
+
+---
+
+## Configuration File (`cpm.toml`)
+
+All settings read from `cpm.toml` in the working directory (override with `-config` flag). No hardcoded values in runtime code — machine profiles in `config/machines.go` serve as defaults that `cpm.toml` overrides.
+
+```toml
+# cpm.toml — example for Osborne Executive
+
+machine = "osborne-executive"   # loads built-in profile as defaults
+
+[cpu]
+speed_mhz = 4.0
+
+[display]
+columns = 80
+rows    = 24
+terminal = "adm3a"   # adm3a | vt100 | ansi
+
+[drives]
+  [drives.a]
+  type  = "imd"                       # imd | td0 | img | hostfs
+  path  = "./disks/osborne-exec-sys.imd"
+  readonly = true
+
+  [drives.b]
+  type  = "imd"
+  path  = "./disks/wordstar.imd"
+
+  [drives.c]
+  type  = "img"                       # hard disk image
+  path  = "./disks/harddisk.img"
+  geometry = { tracks = 306, heads = 4, sectors = 17, sector_size = 512 }
+
+  [drives.d]
+  type  = "hostfs"                    # host filesystem fallback
+  path  = "./drives/d"
+```
+
+**Built-in machine profiles** (`config/machines.go`): Osborne Executive, Kaypro 10, TRS-80 Model 4, Amstrad PCW. Profile sets CPU speed, display geometry, default terminal type, and disk geometry defaults. `cpm.toml` overrides any profile value.
+
+---
+
+## Disk Format Reference (Osborne Executive)
+
+```
+Geometry: 40 tracks, 1 head, 5 sectors/track, 1024 bytes/sector
+Capacity: 40 × 1 × 5 × 1024 = 204,800 bytes (200 KB raw)
+CP/M block size: 2048 bytes (2KB blocks)
+Directory: 64 entries × 32 bytes = 2KB
+CP/M 3 directory entries include date/time stamps (every 4th entry is a timestamp record)
+```
+
+---
+
+## BDOS Functions — Priority
+
+| Priority | Functions |
+|----------|-----------|
+| Critical | 0,1,2,6,9,10,13,14,15,16,17,18,19,20,21,22,24,25,26 |
+| CP/M 3 core | 35,40,60,98,100,101,102,104,105,110 |
+| High | 23,27,28,29,30,31,32,33,34 |
+
+---
+
+## Disk Image Sources
+
+- Internet Archive: Osborne Executive CP/M system disks (IMD format)
+- RetroArchive.org: TD0/IMD Osborne collections
+- Software: WordStar, SuperCalc, MBasic, CBasic, dBase II, Personal Pearl
+
+Tools for working with images locally: `cpmtools`, `libdsk`/`dsktrans` (TD0→IMD→raw)
+
+---
+
+## Verification Plan
+
+1. **Zexall** — Z80 opcode correctness; target passing all tests before touching BDOS
+2. **Mount disk image** — parse Osborne Executive `.IMD`, list directory entries with cpmtools for comparison
+3. **Hello World** — hand-assembled `.COM`, BDOS fn 9 print
+4. **PIP.COM** — file copy; exercises sequential read/write
+5. **CCP DIR** — list files with CP/M 3 timestamps
+6. **MBASIC.COM** — interactive; good mid-complexity test
+7. **WordStar** — complex app; random access, large files, full terminal I/O
+8. **Boot from system disk** — end-to-end: load `CPM3.SYS`, reach `A>` prompt
+
+---
+
+## Rough Estimates
+
+| Component | LOC est. |
+|-----------|---------|
+| Z80 CPU (full) | 3500–5000 |
+| Memory + banking | 300 |
+| Config (TOML + machine profiles) | 300–500 |
+| Disk image parsers (IMD, TD0, IMG/HD) | 1500–2000 |
+| CP/M 3 filesystem (floppy + hard disk) | 1000–1500 |
+| BDOS (core + CP/M 3 extensions) | 2500–3500 |
+| BIOS stubs | 300 |
+| CCP shell | 700–1000 |
+| **Total** | **~10K–14K** |

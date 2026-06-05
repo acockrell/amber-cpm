@@ -1,0 +1,23 @@
+# Build output
+amber
+
+# Test artifacts
+testdata/*.com
+testdata/*.toml
+
+# Disk images (often large, user-supplied)
+*.img
+*.imd
+*.td0
+*.dsk
+*.hd
+*.ima
+
+# macOS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*~

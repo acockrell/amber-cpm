@@ -1,0 +1,89 @@
+package bdos
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/acockrell/amber/bios"
+)
+
+// fn13: Reset Disk System — deselect all drives, reset DMA to default.
+func (b *BDOS) fnResetDisk() {
+	b.dma = bios.AddrDMA
+	b.searchState = nil
+	b.setReturnByte(0)
+}
+
+// fn14: Select Disk — E = drive (0=A … 15=P).
+func (b *BDOS) fnSelectDisk() {
+	drv := int(b.cpu.E)
+	if drv >= 16 || b.drives[drv] == nil {
+		fmt.Fprintf(os.Stderr, "BDOS: select disk %c — not mounted\n", 'A'+drv)
+		b.setReturnByte(0xFF)
+		return
+	}
+	b.drive = drv
+	bios.SetDriveUser(b.mem, b.drive, b.user)
+	b.setReturnByte(0)
+}
+
+// fn24: Return Login Vector — bitmap of mounted drives.
+func (b *BDOS) fnReturnLoginVector() {
+	var mask uint16
+	for i, drv := range b.drives {
+		if drv != nil {
+			mask |= 1 << i
+		}
+	}
+	b.setReturnWord(mask)
+}
+
+// fn25: Return Current Disk — returns 0=A … 15=P.
+func (b *BDOS) fnReturnCurrentDisk() {
+	b.setReturnByte(byte(b.drive))
+}
+
+// fn26: Set DMA Address — DE = new DMA address.
+func (b *BDOS) fnSetDMAAddress() {
+	b.dma = b.de()
+}
+
+// fn27: Get Allocation Info — returns address of allocation vector in HL.
+// Stub: returns 0 (no allocation vector exposed).
+func (b *BDOS) fnGetAllocationInfo() {
+	b.setReturnWord(0)
+}
+
+// fn28: Write Protect Disk — marks current drive read-only.
+func (b *BDOS) fnWriteProtectDisk() {
+	if drv := b.drives[b.drive]; drv != nil {
+		drv.ReadOnly = true
+	}
+}
+
+// fn29: Get Read-Only Vector — bitmap of write-protected drives.
+func (b *BDOS) fnGetROVector() {
+	var mask uint16
+	for i, drv := range b.drives {
+		if drv != nil && drv.ReadOnly {
+			mask |= 1 << i
+		}
+	}
+	b.setReturnWord(mask)
+}
+
+// fn31: Get Disk Parameter Block address — returns 0 (stub).
+func (b *BDOS) fnGetDiskParams() {
+	b.setReturnWord(0)
+}
+
+// fn32: Set/Get User Code.
+// If E=0xFF, return current user in A. Otherwise set user to E & 0x0F.
+func (b *BDOS) fnSetGetUserCode() {
+	if b.cpu.E == 0xFF {
+		b.setReturnByte(byte(b.user))
+	} else {
+		b.user = int(b.cpu.E & 0x0F)
+		bios.SetDriveUser(b.mem, b.drive, b.user)
+	}
+}
