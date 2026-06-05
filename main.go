@@ -8,21 +8,16 @@ import (
 
 	"github.com/acockrell/amber/bdos"
 	"github.com/acockrell/amber/bios"
+	"github.com/acockrell/amber/ccp"
 	"github.com/acockrell/amber/config"
 	"github.com/acockrell/amber/cpu"
 	"github.com/acockrell/amber/disk"
 	"github.com/acockrell/amber/memory"
 )
 
-const (
-	addrTPA = 0x0100 // programs load here
-	addrFCB = 0x005C // default FCB
-	addrDMA = 0x0080 // default DMA buffer
-)
-
 func main() {
 	configPath := flag.String("config", "cpm.toml", "path to configuration file")
-	comFile := flag.String("run", "", "directly run a .COM file (bypasses CCP)")
+	comFile := flag.String("run", "", "run a .COM file directly (bypasses CCP)")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -34,29 +29,20 @@ func main() {
 	z80 := cpu.New(mem)
 	z80.Reset()
 
-	// Warm boot: for now just halts — CCP not yet implemented
-	warmBoot := func() {
-		fmt.Fprintln(os.Stderr, "\r\nWarm boot.")
-		z80.Halted = true
-	}
-
-	b := bdos.New(z80, mem, warmBoot)
+	b := bdos.New(z80, mem, nil) // warm boot set below after CCP is created
 
 	// Mount drives from config
 	for letter, dcfg := range cfg.Drives {
-		if len(letter) != 1 {
+		idx := driveIndex(letter)
+		if idx < 0 {
 			log.Fatalf("invalid drive letter %q", letter)
-		}
-		idx := int(letter[0]-'a')
-		if idx < 0 || idx > 15 {
-			idx = int(letter[0]-'A')
 		}
 
 		var img disk.DiskImage
 		switch dcfg.Type {
 		case "hostfs":
 			img, err = disk.OpenHostFS(dcfg.Path, dcfg.ReadOnly)
-		case "imd", "td0", "img", "dsk", "hd":
+		case "imd", "td0", "img", "dsk", "hd", "ima":
 			var geom *disk.Geometry
 			if dcfg.Geometry.Tracks > 0 {
 				g := disk.Geometry{
@@ -77,40 +63,45 @@ func main() {
 		b.Mount(idx, disk.NewDrive(img, 0))
 	}
 
-	// Install BIOS traps
-	bios.Init(mem, z80, b.Dispatch, warmBoot)
+	shell := ccp.New(b, z80, mem)
 
-	// If -run is given, load the .COM directly into TPA and execute
+	// Wire warm boot to CCP
+	b.SetWarmBoot(shell.WarmBoot)
+
+	// Install BIOS traps
+	bios.Init(mem, z80, b.Dispatch, shell.WarmBoot)
+
+	fmt.Fprintf(os.Stderr, "amber CP/M 3 — %s  %.1f MHz\n",
+		cfg.Machine, cfg.CPU.SpeedMHz)
+
 	if *comFile != "" {
-		runCOM(z80, mem, b, *comFile)
+		// Direct .COM execution — load and run, then exit
+		data, err := os.ReadFile(*comFile)
+		if err != nil {
+			log.Fatalf("load %s: %v", *comFile, err)
+		}
+		mem.Load(0x0100, data)
+		z80.SP = 0xF000
+		z80.PC = 0x0100
+		for !z80.Halted {
+			z80.Step()
+		}
 		return
 	}
 
-	// TODO: boot from disk (Phase 5 CCP)
-	fmt.Fprintf(os.Stderr, "amber — CP/M 3.0 emulator\n")
-	fmt.Fprintf(os.Stderr, "Machine: %s  CPU: %.1f MHz\n", cfg.Machine, cfg.CPU.SpeedMHz)
-	fmt.Fprintln(os.Stderr, "No -run file specified and CCP not yet implemented.")
+	shell.Run()
 }
 
-func runCOM(z80 *cpu.CPU, mem *memory.Memory, b *bdos.BDOS, path string) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		log.Fatalf("load %s: %v", path, err)
+func driveIndex(letter string) int {
+	if len(letter) != 1 {
+		return -1
 	}
-
-	// Load at TPA
-	mem.Load(addrTPA, data)
-
-	// Set up stack below BDOS trap area
-	z80.SP = 0xF000
-	z80.PC = addrTPA
-
-	// Run until halted
-	halt := make(chan struct{})
-	done := make(chan struct{})
-	go func() {
-		z80.Run(halt)
-		close(done)
-	}()
-	<-done
+	ch := letter[0]
+	if ch >= 'a' && ch <= 'p' {
+		return int(ch - 'a')
+	}
+	if ch >= 'A' && ch <= 'P' {
+		return int(ch - 'A')
+	}
+	return -1
 }

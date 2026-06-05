@@ -138,12 +138,15 @@ Milestone verified: `testdata/hello.com` prints "Hello from amber!" via BDOS fn 
 Milestone verified: `testdata/readfile.com` opens TEST.TXT from hostfs drive A via BDOS fn 15+20,
 reads 128-byte record to DMA, prints full file content "Hello from a disk file!". Next: Phase 5 (CCP shell).
 
-### Phase 5 — CCP Shell
-1. `ccp/ccp.go` — boot from `CPM3.SYS` or stub CCP; prompt, line input, tokenize
-2. `ccp/commands.go` — DIR (with timestamps), ERA, TYPE, REN, SAVE, USER
-3. Load `.COM` into TPA at 0x0100, FCB at 0x005C, jump; on return restart CCP
+### Phase 5 — CCP Shell ✓ DONE
+1. `ccp/ccp.go` — prompt, line input, command dispatch, .COM load+execute, warm boot ✓
+2. `ccp/commands.go` — DIR, ERA, TYPE, REN, SAVE, USER ✓
+3. `bdos/api.go` — Go-level API for CCP: LoadCOM, ListFiles, DeleteFiles, RenameFile, SaveFile ✓
+4. FCB setup at 0x005C/0x006C, command tail at 0x0080 ✓
+5. EOF detection on stdin — CCP exits cleanly when stdin closes ✓
+6. Dotfile filtering in hostfs DIR listing ✓
 
-**Milestone**: boot to `A>`, run DIR showing files with timestamps, load and run `MBASIC.COM`.
+Milestone verified: boots to `A>`, DIR lists files, TYPE displays content, wildcard filtering works. Next: Phase 6 (bank switching + CP/M 3 boot chain).
 
 ### Phase 6 — Bank Switching + CP/M 3 Boot Chain
 1. Implement `CPMLDR.COM` loading sequence

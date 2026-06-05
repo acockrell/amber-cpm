@@ -177,11 +177,14 @@ func (b *BDOS) pollChar() (byte, bool) {
 	return 0, false
 }
 
+// EOFError is returned (via panic recovered in ReadConsoleLine) when stdin closes.
+var stdinEOF bool
+
 // readLine reads a line of up to maxLen characters with basic editing support.
 // Handles backspace and CR/LF. Echoes input.
 func (b *BDOS) readLine(maxLen int) []byte {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		line, _ := stdinReader.ReadBytes('\n')
+		line, err := stdinReader.ReadBytes('\n')
 		if len(line) > 0 && line[len(line)-1] == '\n' {
 			line = line[:len(line)-1]
 		}
@@ -190,6 +193,9 @@ func (b *BDOS) readLine(maxLen int) []byte {
 		}
 		if len(line) > maxLen {
 			line = line[:maxLen]
+		}
+		if err != nil { // io.EOF or other error
+			stdinEOF = true
 		}
 		fmt.Printf("\r\n")
 		return line

@@ -1,0 +1,239 @@
+// Package ccp implements the CP/M 3 Console Command Processor.
+// It provides the interactive shell prompt, built-in commands, and
+// loading/executing transient .COM programs from disk.
+package ccp
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/acockrell/amber/bdos"
+	"github.com/acockrell/amber/bios"
+	"github.com/acockrell/amber/cpu"
+	"github.com/acockrell/amber/memory"
+)
+
+const (
+	addrTPA  = uint16(0x0100)
+	addrFCB1 = uint16(0x005C)
+	addrFCB2 = uint16(0x006C)
+	addrTail = uint16(0x0080)
+	addrSP   = uint16(0xF000)
+)
+
+// CCP is the Console Command Processor.
+type CCP struct {
+	bdos *bdos.BDOS
+	cpu  *cpu.CPU
+	mem  *memory.Memory
+}
+
+// New creates a CCP instance.
+func New(b *bdos.BDOS, z80 *cpu.CPU, mem *memory.Memory) *CCP {
+	return &CCP{bdos: b, cpu: z80, mem: mem}
+}
+
+// Run is the main CCP loop. Returns when stdin is closed.
+func (c *CCP) Run() {
+	for {
+		c.prompt()
+		line, eof := c.readLine()
+		if eof {
+			return
+		}
+		if line == "" {
+			continue
+		}
+		c.execute(line)
+	}
+}
+
+// WarmBoot is called by the BIOS warm-boot trap (CALL 0 / port 1).
+// It halts the CPU so the current runProgram() call returns,
+// then the outer Run() loop restarts and shows the prompt again.
+func (c *CCP) WarmBoot() {
+	fmt.Print("\r\n")
+	c.cpu.Halted = true
+}
+
+// prompt prints the CP/M drive prompt.
+func (c *CCP) prompt() {
+	drive, user := c.bdos.DriveUser()
+	if user == 0 {
+		fmt.Printf("%c>", 'A'+drive)
+	} else {
+		fmt.Printf("%c%d>", 'A'+drive, user)
+	}
+}
+
+// readLine reads a line of input from the console.
+// Returns ("", true) on EOF.
+func (c *CCP) readLine() (string, bool) {
+	buf, eof := c.bdos.ReadConsoleLine(128)
+	return strings.TrimSpace(strings.ToUpper(buf)), eof
+}
+
+// execute parses and dispatches a command line.
+func (c *CCP) execute(line string) {
+	cmd, args := splitCommand(line)
+	if cmd == "" {
+		return
+	}
+
+	switch cmd {
+	case "DIR":
+		c.cmdDIR(args)
+	case "ERA", "DEL":
+		c.cmdERA(args)
+	case "TYPE":
+		c.cmdTYPE(args)
+	case "REN":
+		c.cmdREN(args)
+	case "SAVE":
+		c.cmdSAVE(args)
+	case "USER":
+		c.cmdUSER(args)
+	default:
+		c.runCOM(cmd, args)
+	}
+}
+
+// runCOM finds and executes a .COM file in the current drive (then A:).
+func (c *CCP) runCOM(name, args string) {
+	data, err := c.bdos.LoadCOM(name)
+	if err != nil {
+		fmt.Printf("\r\n%s?\r\n", name)
+		return
+	}
+
+	// Clear TPA and load program
+	for i := uint16(0); i < 0xFF00; i++ {
+		c.mem.Write(addrTPA+i, 0)
+	}
+	c.mem.Load(addrTPA, data)
+
+	// Set up command tail at 0x0080: [len][space+args][0x0D]
+	tail := " " + args
+	if len(tail) > 126 {
+		tail = tail[:126]
+	}
+	c.mem.Write(addrTail, byte(len(tail)))
+	for i, ch := range []byte(tail) {
+		c.mem.Write(addrTail+1+uint16(i), ch)
+	}
+	c.mem.Write(addrTail+1+uint16(len(tail)), 0x0D)
+
+	// Set up FCBs from arguments
+	setupFCBs(c.mem, c.bdos, args)
+
+	// Re-install BIOS traps (TPA clear may have wiped 0x0000–0x0007)
+	bios.Init(c.mem, c.cpu, c.bdos.Dispatch, c.WarmBoot)
+
+	// Run program
+	c.cpu.SP = addrSP
+	c.cpu.PC = addrTPA
+	c.cpu.Halted = false
+	c.runProgram()
+	fmt.Print("\r\n")
+}
+
+// runProgram executes Z80 code until the CPU halts.
+func (c *CCP) runProgram() {
+	for !c.cpu.Halted {
+		c.cpu.Step()
+	}
+}
+
+// splitCommand splits "CMD ARGS" into ("CMD", "ARGS").
+func splitCommand(line string) (string, string) {
+	line = strings.TrimSpace(line)
+	sp := strings.IndexByte(line, ' ')
+	if sp < 0 {
+		return line, ""
+	}
+	return strings.TrimSpace(line[:sp]), strings.TrimSpace(line[sp+1:])
+}
+
+// setupFCBs builds FCB1 (0x005C) and FCB2 (0x006C) from the argument string.
+func setupFCBs(mem *memory.Memory, b *bdos.BDOS, args string) {
+	// Zero both FCBs
+	for i := uint16(0); i < 36; i++ {
+		mem.Write(addrFCB1+i, 0)
+		mem.Write(addrFCB2+i, 0)
+	}
+
+	parts := strings.Fields(args)
+	drive, user := b.DriveUser()
+
+	if len(parts) > 0 {
+		fillFCB(mem, addrFCB1, parts[0], drive, user)
+	}
+	if len(parts) > 1 {
+		fillFCB(mem, addrFCB2, parts[1], drive, user)
+	}
+}
+
+// fillFCB fills a 36-byte FCB at addr from a CP/M filename token like "B:HELLO.COM".
+func fillFCB(mem *memory.Memory, addr uint16, token string, defaultDrive, _ int) {
+	drv := byte(0) // 0 = default
+	name := token
+
+	// Drive prefix: "A:HELLO.COM"
+	if len(token) >= 2 && token[1] == ':' {
+		d := token[0]
+		if d >= 'A' && d <= 'P' {
+			drv = d - 'A' + 1
+		} else if d >= 'a' && d <= 'p' {
+			drv = d - 'a' + 1
+		}
+		_ = defaultDrive
+		name = token[2:]
+	}
+
+	mem.Write(addr, drv)
+
+	// Parse name.ext
+	dot := strings.IndexByte(name, '.')
+	base, ext := name, ""
+	if dot >= 0 {
+		base, ext = name[:dot], name[dot+1:]
+	}
+
+	// Fill name (8 bytes, space-padded)
+	for i := uint16(0); i < 8; i++ {
+		if int(i) < len(base) {
+			mem.Write(addr+1+i, base[i])
+		} else {
+			mem.Write(addr+1+i, ' ')
+		}
+	}
+	// Fill ext (3 bytes, space-padded)
+	for i := uint16(0); i < 3; i++ {
+		if int(i) < len(ext) {
+			mem.Write(addr+9+i, ext[i])
+		} else {
+			mem.Write(addr+9+i, ' ')
+		}
+	}
+}
+
+// parseDrivePattern splits "B:*.COM" into drive index (-1=current), pattern.
+func parseDrivePattern(arg string, currentDrive int) (int, string) {
+	if len(arg) >= 2 && arg[1] == ':' {
+		d := arg[0]
+		drv := -1
+		if d >= 'A' && d <= 'P' {
+			drv = int(d - 'A')
+		} else if d >= 'a' && d <= 'p' {
+			drv = int(d - 'a')
+		}
+		return drv, arg[2:]
+	}
+	return currentDrive, arg
+}
+
+// exitErr prints an error to stderr.
+func exitErr(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "\r\n"+format+"\r\n", args...)
+}

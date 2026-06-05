@@ -48,6 +48,9 @@ func New(z80 *cpu.CPU, mem *memory.Memory, warmBoot func()) *BDOS {
 	return b
 }
 
+// SetWarmBoot sets or replaces the warm-boot callback.
+func (b *BDOS) SetWarmBoot(fn func()) { b.warmBoot = fn }
+
 // Mount attaches a drive (0=A … 15=P).
 func (b *BDOS) Mount(driveIdx int, drv *disk.Drive) {
 	if driveIdx >= 0 && driveIdx < 16 {
