@@ -23,6 +23,9 @@ type BDOS struct {
 	user  int    // current user area (0–15)
 	dma   uint16 // DMA buffer address (default 0x0080)
 
+	// openFiles maps FCB address → open file state
+	openFiles map[uint16]*openFile
+
 	// searchState tracks the last Search For First/Next call
 	searchState *searchCtx
 
@@ -36,10 +39,11 @@ type Drive = disk.Drive
 // New creates a BDOS instance. warmBoot is invoked on system reset / CALL 0.
 func New(z80 *cpu.CPU, mem *memory.Memory, warmBoot func()) *BDOS {
 	b := &BDOS{
-		cpu:      z80,
-		mem:      mem,
-		dma:      bios.AddrDMA,
-		warmBoot: warmBoot,
+		cpu:       z80,
+		mem:       mem,
+		dma:       bios.AddrDMA,
+		warmBoot:  warmBoot,
+		openFiles: make(map[uint16]*openFile),
 	}
 	return b
 }
@@ -56,9 +60,10 @@ func (b *BDOS) Mount(driveIdx int, drv *disk.Drive) {
 func (b *BDOS) Dispatch() {
 	fn := int(b.cpu.C)
 
-	// Default return values
+	// Only A is cleared by default; HL is only modified by functions
+	// that explicitly return a value in it. Programs depend on BC/DE/IX/IY
+	// surviving a BDOS call.
 	b.cpu.A = 0
-	b.cpu.SetHL(0)
 
 	switch fn {
 	// Console I/O
@@ -157,8 +162,6 @@ func (b *BDOS) Dispatch() {
 		b.cpu.L = 0xFF
 	}
 
-	// Keep H in sync with A for functions that return 8-bit values
-	b.cpu.H = 0
 }
 
 // setReturnByte sets A and L to val (common 8-bit return convention).

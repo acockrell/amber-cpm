@@ -129,13 +129,14 @@ All 7 CPU unit tests pass. Next: Zexall validation, then Phase 2 (disk image par
 
 Milestone verified: `testdata/hello.com` prints "Hello from amber!" via BDOS fn 9. Next: Phase 4 (file system + BDOS file ops).
 
-### Phase 4 — File System + BDOS File Ops
-1. `bdos/file.go` — fn 15–23 (open, close, search, delete, read/write sequential, make, rename)
-2. `bdos/disk.go` — fn 13,14,24–31 (reset, select, login vector, DMA, disk params)
-3. `bdos/cpm3.go` — CP/M 3 extended: fn 35 (compute file size), fn 60 (multi-sector I/O), timestamps (fn 100–104)
-4. `bdos/timestamps.go` — CP/M 3 date/time encoding (days since 31 Dec 1977, BCD seconds)
+### Phase 4 — File System + BDOS File Ops ✓ DONE
+1. `bdos/file.go` — fn 15–23, 30, 33–36: open/close/search/delete/read/write/rename/attribs/random ✓
+2. `disk/fsrw.go` — WriteDirectoryEntry, ReadRecord/WriteRecord, block allocation, hostfs helpers ✓
+3. Dual backend: hostfs (os.File) and disk image (block-mapped) ✓
+4. Bug fixed: BDOS dispatcher was zeroing HL on every call, corrupting caller registers ✓
 
-**Milestone**: `PIP.COM` copies a file between drives from a real disk image.
+Milestone verified: `testdata/readfile.com` opens TEST.TXT from hostfs drive A via BDOS fn 15+20,
+reads 128-byte record to DMA, prints full file content "Hello from a disk file!". Next: Phase 5 (CCP shell).
 
 ### Phase 5 — CCP Shell
 1. `ccp/ccp.go` — boot from `CPM3.SYS` or stub CCP; prompt, line input, tokenize

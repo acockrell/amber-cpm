@@ -5,10 +5,12 @@ import (
 	"os"
 )
 
-// hostFS presents a host directory as a virtual CP/M drive.
+// HostFSImage presents a host directory as a virtual CP/M drive.
 // It does not implement DiskImage sector I/O directly; instead the BDOS layer
 // calls the CP/M filesystem layer which in turn uses the OS file API.
 // ReadSector/WriteSector are no-ops here — the FS layer bypasses them for hostFS.
+type HostFSImage = hostFS
+
 type hostFS struct {
 	path     string
 	readOnly bool
