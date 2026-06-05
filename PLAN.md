@@ -172,6 +172,16 @@ Key fixes discovered through real-world testing:
 
 DATE.COM from Disk02 runs and shows correct month/day/time. Year display shows "<6" instead of "26" — confirmed Y2K bug in the 1983 program. Next: test DUMP, SID, ED, PIP.
 
+## --boot flag status
+
+`--boot` is a stub and does not work. The Osborne Executive boot sector:
+- Jumps to 0x4007 (requires full 15KB of system tracks loaded, not just 128 bytes)
+- Is designed to run at 0x0000 (ROM loads it there), not 0x0100 (TPA)
+- Uses Osborne-specific hardware I/O ports not yet emulated
+- Expects CPMLDR.COM to load CPM3.SYS into banked upper memory
+
+Making --boot functional would require machine-specific hardware emulation, full system track loading at the correct address, and getting the real Z80 BDOS/CCP working with our BIOS stubs. Deferred indefinitely.
+
 ---
 
 ## FCB (CP/M 3 extended — 36 bytes + optional date stamp)
