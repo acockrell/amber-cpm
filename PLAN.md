@@ -1,4 +1,30 @@
-# Plan: CP/M 3.0 Emulator in Go (Osborne Executive target)
+# Plan: CP/M 3.0 Emulator in Go (Osborne Executive target) ✓ COMPLETE
+
+## Status
+
+All six original phases complete. Real Osborne Executive disk images mount and
+run correctly. UX layer (splash screen, status bar, operator console) shipped.
+
+**Working today:**
+- Boot to CCP prompt with mounted disks
+- `DIR`, `TYPE`, `ERA`, `REN`, `SAVE`, `USER`, `BYE` built-ins
+- Drive switching (`A:`, `B:`, etc.) and drive-prefixed commands (`C:DUMP`)
+- Real Osborne Executive CP/M 3 software runs: `DIR.COM`, `HELP.COM`,
+  `DATE.COM`, `TYPE.COM` confirmed working from period IMD images
+- Operator console (Ctrl+\\) for hot-swapping disks at runtime
+- Hard drive geometry auto-detect from file size
+- Host filesystem drives for development convenience
+- 60+ BDOS functions including CP/M 3 extensions (fn 49 SCB, fn 50 date/time,
+  fn 60 multi-sector, fn 100/101/104/105)
+- Full Z80 CPU including undocumented instructions
+
+**Known limitations:**
+- `--boot` is a stub — does not actually run the real CPMLDR/CPM3.SYS
+- DATE.COM shows wrong year on dates past 1999 (Y2K bug in the 1983 program)
+- Disk image writes only supported for raw `.img` files (not IMD/TD0)
+- No timestamp writes back to disk
+
+This document remains as historical reference. Future work tracked separately.
 
 ## Context
 

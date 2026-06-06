@@ -4,4 +4,13 @@ Amber is a CP/M 3.0 (CP/M Plus) emulator written in Go, targeting late-generatio
 
 ## Status
 
-Work in progress. See [PLAN.md](PLAN.md) for current progress.
+Initial build complete. Real Osborne Executive CP/M 3 software runs against period disk images. See [PLAN.md](PLAN.md) for details.
+
+## Quick start
+
+```sh
+make build                          # build ./amber
+./amber -config osborne.toml        # boot with Osborne Executive disks
+```
+
+At the `A>` prompt you'll see CP/M 3 software from the mounted disks. Press `Ctrl+\` at any time for the operator console (mount/unmount disks, reset, power off). Type `BYE` at the prompt to exit.
