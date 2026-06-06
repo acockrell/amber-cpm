@@ -127,6 +127,12 @@ func (c *CCP) execute(line string) {
 		c.cmdSAVE(args)
 	case "USER":
 		c.cmdUSER(args)
+	case "EXIT", "QUIT", "BYE":
+		fmt.Print("\r\n")
+		if c.screen != nil && c.screen.Active() {
+			c.screen.Reset()
+		}
+		os.Exit(0)
 	default:
 		c.runCOM(cmd, args)
 	}

@@ -92,7 +92,7 @@ func (sb *StatusBar) render(cols int) string {
 		shown++
 	}
 
-	hintPlain := " [Ctrl+\\] Operator "
+	hintPlain := " [Ctrl+\\] Operator  [BYE] Exit "
 	hintLen := len(hintPlain)
 	raw := b.String()
 	visLen := visibleLen(raw)

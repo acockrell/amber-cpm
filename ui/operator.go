@@ -44,14 +44,14 @@ func ShowOperator(
 		drawOperator(screen, slots, selected)
 		ch := <-input
 		switch ch {
-		case 'q', 'Q', 0x1B, 0x03: // Q, Esc, Ctrl-C
+		case 0x1B, 0x03: // Esc or Ctrl-C: resume CP/M
 			redrawAfter(screen)
 			return OperatorResume
+		case 'q', 'Q': // Q: power off (quit amber)
+			return OperatorQuit
 		case 'r', 'R':
 			redrawAfter(screen)
 			return OperatorReset
-		case 0x04: // Ctrl-D = quit amber
-			return OperatorQuit
 		case 'u', 'U':
 			if !slots[selected].Empty {
 				onUnmount(int(slots[selected].Letter - 'A'))
@@ -177,7 +177,7 @@ func drawOperator(screen *Screen, slots []DriveSlot, selected int) {
 
 	// Footer
 	line(3+len(slots), dim+"│ "+strings.Repeat("─", inner-2)+" │"+reset)
-	help := " [M] Mount   [U] Unmount   [↑↓] Navigate   [R] Reset   [Q] Resume "
+	help := " [M] Mount  [U] Unmount  [↑↓] Nav  [R] Reset  [Esc] Resume  [Q] Power off "
 	if len(help) > inner {
 		help = help[:inner]
 	}
