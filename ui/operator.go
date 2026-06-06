@@ -211,8 +211,7 @@ func drawOperator(screen *Screen, slots []DriveSlot, selected int) {
 
 	// Footer
 	line(3+len(slots), dim+"│ "+strings.Repeat("─", inner-2)+" │"+reset)
-	// Help text: use ASCII-only arrows to avoid multi-byte padding issues
-	help := " [M] Mount  [U] Unmount  [^][v] Nav  [R] Reset  [Esc] Resume  [Q] Quit "
+	help := " [M]ount [U]nmount [R]eset [Q]uit  [^][v]  [Esc] "
 	line(4+len(slots), dim+"│"+reset+runepad(help, inner)+dim+"│"+reset)
 	line(5+len(slots), dim+"└"+strings.Repeat("─", inner)+"┘"+reset)
 }

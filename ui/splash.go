@@ -60,36 +60,82 @@ func ShowSplash(screen *Screen, machineName string, slots []DriveSlot, input <-c
 	screen.Clear()
 }
 
+// splashInner is the number of visible columns between the box borders.
+const splashInner = 46
+
+// boxLine wraps content in dim │ … │, padding to exactly splashInner visible cols.
+func boxLine(content string) string {
+	return dim + "│" + reset + padVisible(content, splashInner) + dim + "│" + reset
+}
+
+// padVisible pads (or right-truncates) s to exactly n visible columns,
+// ignoring ANSI escape sequences when counting.
+func padVisible(s string, n int) string {
+	v := visibleLen(s)
+	if v == n {
+		return s
+	}
+	if v > n {
+		// Truncate by rune count (ANSI sequences collapse to 0 width, so rune
+		// iteration is close enough for the plain-text content used here).
+		runes := []rune(s)
+		return string(runes[:n])
+	}
+	return s + strings.Repeat(" ", n-v)
+}
+
 func buildSplash(machineName string, slots []DriveSlot) []string {
+	blank := strings.Repeat(" ", splashInner)
+
+	// Truncate machine name if it would overflow the box
+	mRunes := []rune(machineName)
+	maxMachine := splashInner - 5 // 5-space left indent
+	if len(mRunes) > maxMachine {
+		mRunes = mRunes[:maxMachine]
+		machineName = string(mRunes)
+	}
+
+	border := dim + "┌" + strings.Repeat("─", splashInner) + "┐" + reset
+	borderBot := dim + "└" + strings.Repeat("─", splashInner) + "┘" + reset
+
 	var lines []string
+	lines = append(lines, border)
+	lines = append(lines, boxLine(blank))
+	lines = append(lines, boxLine("     "+bold+cyan+"a  m  b  e  r"+reset))
+	lines = append(lines, boxLine("     "+dim+"CP/M 3.0 Emulator"+reset))
+	lines = append(lines, boxLine(blank))
+	lines = append(lines, boxLine("     "+bold+machineName+reset))
+	lines = append(lines, boxLine(blank))
 
-	lines = append(lines, dim+"┌──────────────────────────────────────────────┐"+reset)
-	lines = append(lines, dim+"│"+reset+"                                              "+dim+"│"+reset)
-	lines = append(lines, dim+"│"+reset+"     "+bold+cyan+"a  m  b  e  r"+reset+"                         "+dim+"│"+reset)
-	lines = append(lines, dim+"│"+reset+"     "+dim+"CP/M 3.0 Emulator"+reset+"                        "+dim+"│"+reset)
-	lines = append(lines, dim+"│"+reset+"                                              "+dim+"│"+reset)
-	lines = append(lines, dim+"│"+reset+"     "+bold+machineName+reset+"                             "+dim+"│"+reset)
-	lines = append(lines, dim+"│"+reset+"                                              "+dim+"│"+reset)
-
-	// Drive listing
+	// Drive listing.
+	// Layout per row (all visible widths): 2 + 2 + 2 + driveNameW + driveRoW = splashInner(46)
+	// → driveNameW + driveRoW = 40. Use driveNameW=34, driveRoW=6.
+	const driveNameW = 34
+	const driveRoW = 6 // " [RO] " (6 vis) or 6 spaces
 	for _, slot := range slots {
 		if slot.Empty {
 			continue
 		}
-		name := slot.ImageName(28)
-		ro := ""
+		name := slot.ImageName(driveNameW)
+		var roField string
 		if slot.ReadOnly {
-			ro = dim + " [RO]" + reset
+			roField = dim + " [RO] " + reset // 6 visible: space + [RO] + space
+		} else {
+			roField = strings.Repeat(" ", driveRoW)
 		}
-		line := fmt.Sprintf(dim+"│"+reset+"   "+green+"%c:"+reset+"  %-28s%s  "+dim+"│"+reset,
-			slot.Letter, name, ro)
-		lines = append(lines, line)
+		// "  " (2) + "X:" (2) + "  " (2) + name(34) + roField(6) = 46 visible
+		content := "  " + green + fmt.Sprintf("%c:", slot.Letter) + reset +
+			"  " + runepad(name, driveNameW) + roField
+		lines = append(lines, boxLine(content))
 	}
 
-	lines = append(lines, dim+"│"+reset+"                                              "+dim+"│"+reset)
-	lines = append(lines, dim+"│"+reset+"          "+dim+"Press any key to boot..."+reset+"          "+dim+"│"+reset)
-	lines = append(lines, dim+"│"+reset+"                                              "+dim+"│"+reset)
-	lines = append(lines, dim+"└──────────────────────────────────────────────┘"+reset)
+	lines = append(lines, boxLine(blank))
+	// Center "Press any key to boot..." within the box
+	const bootMsg = "Press any key to boot..."
+	bootPad := (splashInner - len(bootMsg)) / 2 // ASCII string, len == visible width
+	lines = append(lines, boxLine(strings.Repeat(" ", bootPad)+dim+bootMsg+reset))
+	lines = append(lines, boxLine(blank))
+	lines = append(lines, borderBot)
 
 	return lines
 }
