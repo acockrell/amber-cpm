@@ -148,6 +148,13 @@ func drawOperator(screen *Screen, slots []DriveSlot, selected int) {
 
 	inner := boxW - 2
 
+	// Column visible widths.
+	// Row layout: │ [drive:6] [image:imageW] [status:10] │
+	// Total: 1+1 + 6 + 1 + imageW + 1 + 10 + 1+1 = imageW + 22
+	const driveW = 6
+	const statusW = 10
+	imageW := inner - 4 - driveW - statusW // inner - 4 separator/border spaces
+
 	line := func(row int, s string) {
 		screen.WriteAt(startRow+row, startCol, s)
 	}
@@ -155,62 +162,68 @@ func drawOperator(screen *Screen, slots []DriveSlot, selected int) {
 	// Top border
 	line(0, dim+"┌"+bold+" amber operator "+dim+strings.Repeat("─", inner-16)+"┐"+reset)
 
-	// Header
-	hdr := fmt.Sprintf("│ %-6s %-*s %-10s │", "Drive", inner-20, "Image", "Status")
+	// Header (all ASCII — fmt.Sprintf padding is exact)
+	hdr := fmt.Sprintf("│ %-*s %-*s %-*s │", driveW, "Drive", imageW, "Image", statusW, "Status")
 	line(1, dim+hdr+reset)
 	line(2, dim+"│ "+strings.Repeat("─", inner-2)+" │"+reset)
 
 	// Drive rows
 	for i, slot := range slots {
-		prefix := "  "
-		style := ""
+		sel := " "
+		st := ""
 		if i == selected {
-			prefix = "▶ "
-			style = bold
+			sel = "▶"
+			st = bold
 		}
-		name := slot.ImageName(inner - 22)
-		status := dim + "empty" + reset
-		if !slot.Empty {
-			if slot.ReadOnly {
-				status = green + "mounted" + reset + dim + " RO" + reset
-			} else {
-				status = green + "mounted" + reset
-			}
-		}
-		row := fmt.Sprintf("│%s%s%-5c  %-*s %-10s │",
-			prefix, style, slot.Letter, inner-22, name, "")
-		_ = status
-		// Build with color
-		var rb strings.Builder
-		rb.WriteString(dim + "│" + reset)
-		rb.WriteString(prefix)
-		rb.WriteString(style)
+
+		// Drive column: sel(1) + space(1) + "X:" left-padded to driveW-2(4) = driveW(6) visible
+		driveStr := fmt.Sprintf("%c:", slot.Letter)
+		driveField := sel + " " + runepad(driveStr, driveW-2)
+
+		// Image column: runepad handles multi-byte "—"
+		var imageField string
 		if slot.Empty {
-			rb.WriteString(fmt.Sprintf("%-6s", fmt.Sprintf("%c:", slot.Letter)))
-			rb.WriteString(dim + fmt.Sprintf("%-*s", inner-20, "—") + reset)
-			rb.WriteString(fmt.Sprintf("%-10s", dim+"empty"+reset))
+			imageField = dim + runepad("—", imageW) + reset
 		} else {
-			rb.WriteString(green + fmt.Sprintf("%-6s", fmt.Sprintf("%c:", slot.Letter)) + reset + style)
-			rb.WriteString(fmt.Sprintf("%-*s", inner-20, slot.ImageName(inner-22)))
-			if slot.ReadOnly {
-				rb.WriteString(green + "mounted" + reset + dim + " RO" + reset)
-			} else {
-				rb.WriteString(yellow + "mounted" + reset)
-			}
+			imageField = runepad(slot.ImageName(imageW), imageW)
 		}
-		rb.WriteString(reset + dim + " │" + reset)
-		_ = row
+
+		// Status column: pad with spaces AFTER the colored text
+		var statusField string
+		if slot.Empty {
+			statusField = dim + "empty" + reset + strings.Repeat(" ", statusW-5)
+		} else if slot.ReadOnly {
+			statusField = green + "mounted" + reset + dim + " RO" + reset + strings.Repeat(" ", statusW-10)
+		} else {
+			statusField = yellow + "mounted" + reset + strings.Repeat(" ", statusW-7)
+		}
+
+		var rb strings.Builder
+		rb.WriteString(dim + "│ " + reset)
+		rb.WriteString(st + driveField + reset)
+		rb.WriteString(" ")
+		rb.WriteString(imageField)
+		rb.WriteString(" ")
+		rb.WriteString(statusField)
+		rb.WriteString(dim + " │" + reset)
 		line(3+i, rb.String())
 	}
 
 	// Footer
 	line(3+len(slots), dim+"│ "+strings.Repeat("─", inner-2)+" │"+reset)
-	help := " [M] Mount  [U] Unmount  [↑↓] Nav  [R] Reset  [Esc] Resume  [Q] Power off "
-	if len(help) > inner {
-		help = help[:inner]
-	}
-	line(4+len(slots), dim+"│"+reset+fmt.Sprintf("%-*s", inner, help)+dim+"│"+reset)
+	// Help text: use ASCII-only arrows to avoid multi-byte padding issues
+	help := " [M] Mount  [U] Unmount  [^][v] Nav  [R] Reset  [Esc] Resume  [Q] Quit "
+	line(4+len(slots), dim+"│"+reset+runepad(help, inner)+dim+"│"+reset)
 	line(5+len(slots), dim+"└"+strings.Repeat("─", inner)+"┘"+reset)
+}
+
+// runepad pads or truncates s to exactly n visible columns (rune-aware, ignores ANSI).
+func runepad(s string, n int) string {
+	runes := []rune(s)
+	if len(runes) >= n {
+		return string(runes[:n])
+	}
+	return s + strings.Repeat(" ", n-len(runes))
 }
 
 // pickFile shows a simple file picker for the disks/ directory.
