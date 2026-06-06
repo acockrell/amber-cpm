@@ -32,6 +32,7 @@ func ShowOperator(
 	input <-chan byte,
 	onMount MountFunc,
 	onUnmount UnmountFunc,
+	menuRender func(),
 ) OperatorResult {
 	if !screen.Active() {
 		return OperatorResume
@@ -49,15 +50,15 @@ func ShowOperator(
 			if isArrow(input, &selected, len(slots)) {
 				continue
 			}
-			redrawAfter(screen)
+			redrawAfter(screen, menuRender)
 			return OperatorResume
 		case 0x03: // Ctrl-C: resume CP/M
-			redrawAfter(screen)
+			redrawAfter(screen, menuRender)
 			return OperatorResume
 		case 'q', 'Q': // Q: power off (quit amber)
 			return OperatorQuit
 		case 'r', 'R':
-			redrawAfter(screen)
+			redrawAfter(screen, menuRender)
 			return OperatorReset
 		case 'u', 'U':
 			if !slots[selected].Empty {
@@ -136,10 +137,10 @@ func drawOperator(screen *Screen, slots []DriveSlot, selected int) {
 		boxW = w - 4
 	}
 	boxH := len(slots) + 6
-	startRow := (h - boxH) / 2
+	startRow := (h-boxH)/2 + screen.MenuRow
 	startCol := (w - boxW) / 2
-	if startRow < 1 {
-		startRow = 1
+	if startRow < screen.MenuRow+1 {
+		startRow = screen.MenuRow + 1
 	}
 	if startCol < 1 {
 		startCol = 1
@@ -310,9 +311,13 @@ func drawFilePicker(screen *Screen, files []string, selected int) {
 }
 
 // redrawAfter clears the operator console overlay by restoring the scroll
-// region and repositioning the cursor.
-func redrawAfter(screen *Screen) {
+// region and repositioning the cursor. menuRender is called to repaint the
+// menu bar row that may have been overwritten by the overlay.
+func redrawAfter(screen *Screen, menuRender func()) {
 	screen.setScrollRegion()
 	fmt.Fprint(os.Stdout, "\033[2J")
+	if menuRender != nil {
+		menuRender()
+	}
 	screen.MoveToTop()
 }

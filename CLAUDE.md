@@ -1,0 +1,71 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What This Is
+
+**Amber** — CP/M 3.0 emulator in Go targeting late-generation Z80 machines (primarily Osborne Executive, 1983). Emulates the full CP/M 3 BDOS function set including banked memory, file timestamps, and real period disk images (ImageDisk `.imd`, TeleDisk `.td0`).
+
+## Commands
+
+```sh
+make build       # build ./amber binary
+make test        # run all unit tests
+make test-v      # verbose tests
+make lint        # go vet + staticcheck
+make fmt         # gofmt all source
+make tidy        # tidy go.mod/go.sum
+make run         # build and run with default config
+make zexall      # run Zexall Z80 validation suite
+```
+
+Run a single test package:
+```sh
+go test ./cpu/...
+go test ./disk/... -run TestGeometry
+```
+
+Launch the emulator:
+```sh
+./amber -config osborne.toml        # boot with Osborne Executive disks
+./amber -run file.com               # run a .COM file directly (CI/testing)
+./amber -trace                      # enable Z80 instruction trace output
+```
+
+## Architecture
+
+```
+main.go
+  ├── config/     TOML config + built-in machine profiles
+  ├── cpu/        Z80 processor (z80.go + opcodes_*.go + flags.go)
+  ├── memory/     64K linear RAM + CP/M 3 banked memory
+  ├── bdos/       100+ CP/M 3 system calls (api.go, file.go, console.go)
+  ├── bios/       BIOS dispatch table + disk I/O state machine
+  ├── disk/       Disk image formats + CP/M filesystem layer
+  ├── ccp/        CP/M shell (DIR, TYPE, RUN, BYE, warm boot)
+  └── ui/         Terminal UI (status bar, operator console, splash)
+```
+
+### Execution loop
+
+1. `main.go` loads TOML config, mounts disk images onto virtual drives A–P, initializes terminal UI.
+2. Branches to `ccp.Run()` (interactive shell), direct `.COM` load (`-run`), or disk boot (`-boot`).
+3. CPU steps Z80 instructions one at a time, accessing Memory.
+4. CP/M entry point trapped via `OUT (0), A` → BIOS dispatch → BDOS function handler.
+5. BDOS file/disk calls go through `disk/` package; console I/O flows through `bdos/console.go`.
+
+### Key interfaces
+
+- **`disk.DiskImage`** (`disk/image.go`) — implemented by IMD, TD0, raw img, and hostfs backends. All disk drivers implement this interface.
+- **`bdos/input.go` InputRouter** — multiplexes stdin so Ctrl+\ triggers the operator console from anywhere in the system.
+- **Operator console** (Ctrl+\) — runtime drive mount/unmount and system reset without stopping the emulator.
+
+### Disk stack
+
+Config specifies image paths → `disk/` auto-detects format by extension → `DiskImage` interface → `disk/fs.go` CP/M extent-based filesystem → BIOS sector read/write → BDOS file operations.
+
+Host filesystem directories can be mounted as CP/M drives via `type = "hostfs"` in config — no format conversion needed.
+
+### Configuration
+
+TOML files (e.g., `osborne.toml`). The `machine` field selects a built-in hardware profile from `config/machines.go` (memory layout, I/O ports, defaults). Drive entries specify `type`, `path`, `readonly`, `system_tracks`.

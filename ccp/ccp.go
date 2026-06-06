@@ -32,8 +32,13 @@ type CCP struct {
 	screen       *ui.Screen
 	statusBar    *ui.StatusBar
 	inputRouter  *bdos.InputRouter
+	menuRender   func() // called after operator console closes to repaint menu bar
 	quit         bool
 }
+
+// SetMenuRender registers a function that repaints the menu bar.
+// Called after the operator console overlay is dismissed.
+func (c *CCP) SetMenuRender(fn func()) { c.menuRender = fn }
 
 // New creates a CCP instance.
 func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *cpu.CPU, mem *memory.Memory,
@@ -83,6 +88,16 @@ func (c *CCP) Run() {
 func (c *CCP) WarmBoot() {
 	fmt.Print("\r\n")
 	c.cpu.Halted = true
+}
+
+// Quit signals the CCP to exit cleanly (used by the menu File > Exit item).
+// Injects a CR to unblock the readLine loop that is waiting inside ReadByte.
+func (c *CCP) Quit() {
+	c.quit = true
+	c.cpu.Halted = true
+	if c.inputRouter != nil {
+		c.inputRouter.InjectByte('\r')
+	}
 }
 
 func (c *CCP) prompt() {
@@ -222,6 +237,7 @@ func (c *CCP) ShowOperator() {
 		c.inputRouter.Bytes(),
 		c.mountImage,
 		c.unmountDrive,
+		c.menuRender,
 	)
 	c.refreshStatusBar()
 

@@ -2,19 +2,29 @@ package bdos
 
 import (
 	"os"
+	"time"
 
 	"golang.org/x/term"
 )
 
-// InputRouter reads stdin in a background goroutine and routes bytes to CP/M
-// or to the operator console signal channel.
-// Ctrl+\ (0x1C) is intercepted and never forwarded to CP/M.
+// InputRouter reads stdin in background goroutines and routes bytes to CP/M
+// or to the operator/menu signal channels.
+// Ctrl+\ (0x1C) and Alt+M (ESC M) are intercepted and never forwarded to CP/M.
+//
+// Architecture: two goroutines.
+//   stdinReader — sole reader of os.Stdin, sends raw bytes to rawCh.
+//   dispatcher  — reads rawCh, does ESC timeout logic, fills ch/operatorCh/menuCh.
+//
+// This avoids the goroutine-leak race in the single-goroutine+spawn design.
 type InputRouter struct {
 	rawState         *term.State
+	rawCh            chan byte
 	ch               chan byte
 	operatorCh       chan struct{}
+	menuCh           chan struct{}
 	eofCh            chan struct{}
 	operatorCallback func()
+	menuCallback     func()
 }
 
 // SetOperatorCallback registers a function to call when Ctrl+\ is detected
@@ -22,7 +32,11 @@ type InputRouter struct {
 // goroutine (not the reader goroutine).
 func (r *InputRouter) SetOperatorCallback(fn func()) { r.operatorCallback = fn }
 
-// NewInputRouter puts stdin into raw mode and starts the reader goroutine.
+// SetMenuCallback registers a function to call when Alt+M is detected.
+// The callback runs synchronously on the calling goroutine.
+func (r *InputRouter) SetMenuCallback(fn func()) { r.menuCallback = fn }
+
+// NewInputRouter puts stdin into raw mode and starts the reader goroutines.
 // Returns (nil, nil) if stdin is not a TTY.
 func NewInputRouter() (*InputRouter, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -34,28 +48,25 @@ func NewInputRouter() (*InputRouter, error) {
 	}
 	r := &InputRouter{
 		rawState:   state,
+		rawCh:      make(chan byte, 16),
 		ch:         make(chan byte, 256),
 		operatorCh: make(chan struct{}, 4),
+		menuCh:     make(chan struct{}, 4),
 		eofCh:      make(chan struct{}),
 	}
-	go r.readLoop()
+	go r.stdinReader()
+	go r.dispatcher()
 	return r, nil
 }
 
-func (r *InputRouter) readLoop() {
+// stdinReader is the SOLE goroutine that reads os.Stdin.
+// It sends each byte to rawCh and closes eofCh on error.
+func (r *InputRouter) stdinReader() {
 	buf := [1]byte{}
 	for {
 		n, err := os.Stdin.Read(buf[:])
 		if n > 0 {
-			b := buf[0]
-			if b == 0x1C { // Ctrl+\
-				select {
-				case r.operatorCh <- struct{}{}:
-				default:
-				}
-			} else {
-				r.ch <- b
-			}
+			r.rawCh <- buf[0]
 		}
 		if err != nil {
 			close(r.eofCh)
@@ -64,9 +75,54 @@ func (r *InputRouter) readLoop() {
 	}
 }
 
+// dispatcher reads from rawCh and routes bytes:
+//   - 0x1C (Ctrl+\) → operatorCh
+//   - 0x1B (ESC) followed by M/m within 50ms → menuCh
+//   - 0x1B followed by other or timeout → ch (ESC + byte)
+//   - everything else → ch
+func (r *InputRouter) dispatcher() {
+	for {
+		select {
+		case b := <-r.rawCh:
+			r.route(b)
+		case <-r.eofCh:
+			return
+		}
+	}
+}
+
+func (r *InputRouter) route(b byte) {
+	switch b {
+	case 0x1C: // Ctrl+\
+		select {
+		case r.operatorCh <- struct{}{}:
+		default:
+		}
+	case 0x1B: // ESC — peek for Alt+M within 50ms
+		timer := time.NewTimer(50 * time.Millisecond)
+		select {
+		case next := <-r.rawCh:
+			timer.Stop()
+			if next == 'M' || next == 'm' {
+				select {
+				case r.menuCh <- struct{}{}:
+				default:
+				}
+			} else {
+				r.ch <- 0x1B
+				r.ch <- next
+			}
+		case <-timer.C:
+			r.ch <- 0x1B
+		}
+	default:
+		r.ch <- b
+	}
+}
+
 // ReadByte blocks until a byte is available from stdin.
-// If Ctrl+\ is pressed during the wait, the registered operator callback is
-// invoked synchronously and ReadByte continues waiting for a normal byte.
+// If Ctrl+\ or Alt+M is pressed, the registered callback is invoked
+// synchronously and ReadByte continues waiting for a normal byte.
 func (r *InputRouter) ReadByte() byte {
 	for {
 		select {
@@ -76,12 +132,21 @@ func (r *InputRouter) ReadByte() byte {
 			if r.operatorCallback != nil {
 				r.operatorCallback()
 			}
-			// loop: keep waiting for a real byte
+		case <-r.menuCh:
+			if r.menuCallback != nil {
+				r.menuCallback()
+			}
 		case <-r.eofCh:
 			stdinEOF = true
 			return 0
 		}
 	}
+}
+
+// InjectByte pushes a synthetic byte into the input stream as if typed.
+// Used to unblock readLine after a menu action (e.g. Exit) sets quit.
+func (r *InputRouter) InjectByte(b byte) {
+	r.ch <- b
 }
 
 // PollByte returns (b, true) if a byte is immediately available, else (0, false).
@@ -107,7 +172,7 @@ func (r *InputRouter) CheckOperator() bool {
 // EOF returns the EOF channel, closed when stdin closes.
 func (r *InputRouter) EOF() <-chan struct{} { return r.eofCh }
 
-// Bytes returns the raw byte channel (for splash screen keypress detection).
+// Bytes returns the routed byte channel (for splash screen and menu input).
 func (r *InputRouter) Bytes() <-chan byte { return r.ch }
 
 // Close restores the terminal to its original state.

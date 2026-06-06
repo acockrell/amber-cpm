@@ -53,11 +53,12 @@ func (sb *StatusBar) Update(slots []DriveSlot) {
 	sb.Refresh()
 }
 
-// Refresh redraws the status bar with the current slot state.
+// Refresh redraws the separator line and status bar with the current slot state.
 func (sb *StatusBar) Refresh() {
 	if !sb.screen.Active() {
 		return
 	}
+	sb.screen.WriteSeparator()
 	sb.screen.WriteStatusBar(sb.render(sb.screen.Width))
 }
 
@@ -92,7 +93,7 @@ func (sb *StatusBar) render(cols int) string {
 		shown++
 	}
 
-	hintPlain := " [Ctrl+\\] Operator  [BYE] Exit "
+	hintPlain := " [Alt+M] Menu  [BYE] Exit "
 	hintLen := len(hintPlain)
 	raw := b.String()
 	visLen := visibleLen(raw)

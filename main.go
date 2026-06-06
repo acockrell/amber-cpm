@@ -33,6 +33,7 @@ func main() {
 	// --- Terminal setup ---
 	screen := ui.NewScreen()
 	var bar *ui.StatusBar
+	var menuBar *ui.MenuBar
 	if screen.Active() {
 		bar = ui.NewStatusBar(screen)
 	}
@@ -77,6 +78,25 @@ func main() {
 	// Build drive slots for UI
 	slots := driveSlots(b)
 
+	// CCP and BIOS setup (must come before menu bar — menu bar holds refs to shell)
+	shell := ccp.New(b, diskIO, z80, mem, screen, bar, router)
+	b.SetWarmBoot(shell.WarmBoot)
+
+	// Build menu bar and wire callbacks
+	if screen.Active() && router != nil {
+		menuBar = ui.NewMenuBar(
+			screen,
+			func() { shell.Quit() },
+			shell.ShowOperator,
+		)
+		menuBar.SetInput(router.Bytes())
+		router.SetMenuCallback(menuBar.Activate)
+		router.SetOperatorCallback(shell.ShowOperator)
+		shell.SetMenuRender(menuBar.Render)
+	} else if router != nil {
+		router.SetOperatorCallback(shell.ShowOperator)
+	}
+
 	// Splash screen (only in interactive TTY mode, not -run/-boot)
 	if screen.Active() && *comFile == "" && *bootDrive == "" {
 		var inputCh <-chan byte
@@ -86,20 +106,18 @@ func main() {
 		ui.ShowSplash(screen, cfg.Machine, slots, inputCh)
 	}
 
-	// Initial status bar
+	// Draw menu bar and initial status bar (after splash clears the screen)
+	if menuBar != nil {
+		menuBar.Render()
+	}
 	if bar != nil {
 		bar.Update(slots)
-		screen.OnResize(func() { bar.Update(driveSlots(b)) })
-	}
-
-	// CCP and BIOS setup
-	shell := ccp.New(b, diskIO, z80, mem, screen, bar, router)
-	b.SetWarmBoot(shell.WarmBoot)
-
-	// Wire Ctrl+\ callback so the operator console pops up immediately
-	// (not after another keypress)
-	if router != nil {
-		router.SetOperatorCallback(shell.ShowOperator)
+		screen.OnResize(func() {
+			if menuBar != nil {
+				menuBar.Render()
+			}
+			bar.Update(driveSlots(b))
+		})
 	}
 
 	h := diskIO.Handlers()
