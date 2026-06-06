@@ -32,6 +32,7 @@ type CCP struct {
 	screen       *ui.Screen
 	statusBar    *ui.StatusBar
 	inputRouter  *bdos.InputRouter
+	quit         bool
 }
 
 // New creates a CCP instance.
@@ -63,7 +64,7 @@ func (c *CCP) Run() {
 	for {
 		c.prompt()
 		line, eof := c.readLine()
-		if eof {
+		if eof || c.quit {
 			return
 		}
 		if line == "" {
@@ -71,6 +72,9 @@ func (c *CCP) Run() {
 			continue
 		}
 		c.execute(line)
+		if c.quit {
+			return
+		}
 		c.refreshStatusBar()
 	}
 }
@@ -129,10 +133,7 @@ func (c *CCP) execute(line string) {
 		c.cmdUSER(args)
 	case "EXIT", "QUIT", "BYE":
 		fmt.Print("\r\n")
-		if c.screen != nil && c.screen.Active() {
-			c.screen.Reset()
-		}
-		os.Exit(0)
+		c.quit = true
 	default:
 		c.runCOM(cmd, args)
 	}
@@ -228,7 +229,8 @@ func (c *CCP) showOperator() {
 	case ui.OperatorReset:
 		c.cpu.Halted = true
 	case ui.OperatorQuit:
-		os.Exit(0)
+		c.cpu.Halted = true
+		c.quit = true
 	}
 }
 

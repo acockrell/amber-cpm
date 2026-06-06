@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/acockrell/amber/bdos"
 	"github.com/acockrell/amber/bios"
@@ -45,7 +47,6 @@ func main() {
 		router = r
 		if router != nil {
 			bdos.SetInputRouter(router)
-			defer router.Close()
 		}
 	}
 
@@ -104,10 +105,23 @@ func main() {
 	bios.Init(mem, z80, h)
 
 	// On exit: restore terminal
-	defer func() {
+	cleanup := func() {
 		if screen.Active() {
 			screen.Reset()
 		}
+		if router != nil {
+			router.Close()
+		}
+	}
+	defer cleanup()
+
+	// Also restore terminal on SIGTERM / unhandled SIGINT
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		<-sigCh
+		cleanup()
+		os.Exit(130)
 	}()
 
 	switch {
