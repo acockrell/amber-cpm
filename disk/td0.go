@@ -139,6 +139,10 @@ func (img *td0Image) parse(buf []byte) error {
 					return fmt.Errorf("sector data length: %w", err)
 				}
 				if dataLen > 0 {
+					if shdr.SizeCode > 6 {
+						return fmt.Errorf("track %d/%d sector %d: invalid size code %d",
+							thdr.Track, thdr.Head, shdr.SectorID, shdr.SizeCode)
+					}
 					chunk := make([]byte, dataLen)
 					if _, err := io.ReadFull(r, chunk); err != nil {
 						return fmt.Errorf("sector data: %w", err)
