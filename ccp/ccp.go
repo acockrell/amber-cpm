@@ -33,12 +33,17 @@ type CCP struct {
 	statusBar    *ui.StatusBar
 	inputRouter  *bdos.InputRouter
 	menuRender   func() // called after operator console closes to repaint menu bar
+	menuTrigger  func() // called when menu key pressed (polling path)
 	quit         bool
 }
 
 // SetMenuRender registers a function that repaints the menu bar.
 // Called after the operator console overlay is dismissed.
 func (c *CCP) SetMenuRender(fn func()) { c.menuRender = fn }
+
+// SetMenuTrigger registers the function invoked when the menu key is pressed
+// during line-read or program execution (polling path).
+func (c *CCP) SetMenuTrigger(fn func()) { c.menuTrigger = fn }
 
 // New creates a CCP instance.
 func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *cpu.CPU, mem *memory.Memory,
@@ -110,9 +115,11 @@ func (c *CCP) prompt() {
 }
 
 func (c *CCP) readLine() (string, bool) {
-	// Check for operator console request before reading
-	if c.inputRouter != nil && c.inputRouter.CheckOperator() {
-		c.ShowOperator()
+	// Check for menu key pressed while waiting at the prompt
+	if c.inputRouter != nil && c.inputRouter.CheckMenu() {
+		if c.menuTrigger != nil {
+			c.menuTrigger()
+		}
 	}
 	buf, eof := c.bdos.ReadConsoleLine(128)
 	return strings.TrimSpace(strings.ToUpper(buf)), eof
@@ -217,8 +224,8 @@ func (c *CCP) runProgram() {
 		c.cpu.Step()
 		steps++
 		if steps%10000 == 0 && c.inputRouter != nil {
-			if c.inputRouter.CheckOperator() {
-				c.ShowOperator()
+			if c.inputRouter.CheckMenu() && c.menuTrigger != nil {
+				c.menuTrigger()
 			}
 		}
 	}

@@ -76,8 +76,8 @@ func (r *InputRouter) stdinReader() {
 }
 
 // dispatcher reads from rawCh and routes bytes:
-//   - 0x1C (Ctrl+\) → operatorCh
-//   - 0x1B (ESC) followed by M/m within 50ms → menuCh
+//   - 0x1C (Ctrl+\) → menuCh  (primary menu trigger, works everywhere)
+//   - 0x1B (ESC) followed by M/m within 50ms → menuCh (Alt+M, iTerm2 needs "Esc+" option)
 //   - 0x1B followed by other or timeout → ch (ESC + byte)
 //   - everything else → ch
 func (r *InputRouter) dispatcher() {
@@ -91,11 +91,21 @@ func (r *InputRouter) dispatcher() {
 	}
 }
 
+// CheckMenu returns true (and drains the signal) if the menu key was pressed.
+func (r *InputRouter) CheckMenu() bool {
+	select {
+	case <-r.menuCh:
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *InputRouter) route(b byte) {
 	switch b {
-	case 0x1C: // Ctrl+\
+	case 0x1C: // Ctrl+\ — primary menu trigger
 		select {
-		case r.operatorCh <- struct{}{}:
+		case r.menuCh <- struct{}{}:
 		default:
 		}
 	case 0x1B: // ESC — peek for Alt+M within 50ms

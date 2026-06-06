@@ -53,8 +53,8 @@ func TestStatusBarRender(t *testing.T) {
 	if !contains(out, "A:") {
 		t.Error("status bar missing A: drive")
 	}
-	if !contains(out, "Menu") {
-		t.Error("status bar missing Menu hint")
+	if !contains(out, "Ctrl") {
+		t.Error("status bar missing Ctrl+\\ Menu hint")
 	}
 }
 

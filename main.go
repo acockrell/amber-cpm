@@ -91,10 +91,8 @@ func main() {
 		)
 		menuBar.SetInput(router.Bytes())
 		router.SetMenuCallback(menuBar.Activate)
-		router.SetOperatorCallback(shell.ShowOperator)
 		shell.SetMenuRender(menuBar.Render)
-	} else if router != nil {
-		router.SetOperatorCallback(shell.ShowOperator)
+		shell.SetMenuTrigger(menuBar.Activate)
 	}
 
 	// Splash screen (only in interactive TTY mode, not -run/-boot)
