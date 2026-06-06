@@ -1,6 +1,4 @@
 // Package ccp implements the CP/M 3 Console Command Processor.
-// It provides the interactive shell prompt, built-in commands, and
-// loading/executing transient .COM programs from disk.
 package ccp
 
 import (
@@ -11,7 +9,9 @@ import (
 	"github.com/acockrell/amber/bdos"
 	"github.com/acockrell/amber/bios"
 	"github.com/acockrell/amber/cpu"
+	"github.com/acockrell/amber/disk"
 	"github.com/acockrell/amber/memory"
+	"github.com/acockrell/amber/ui"
 )
 
 const (
@@ -24,15 +24,29 @@ const (
 
 // CCP is the Console Command Processor.
 type CCP struct {
-	bdos        *bdos.BDOS
-	cpu         *cpu.CPU
-	mem         *memory.Memory
+	bdos         *bdos.BDOS
+	diskIO       *bios.DiskIO
+	cpu          *cpu.CPU
+	mem          *memory.Memory
 	biosHandlers bios.Handlers
+	screen       *ui.Screen
+	statusBar    *ui.StatusBar
+	inputRouter  *bdos.InputRouter
 }
 
 // New creates a CCP instance.
-func New(b *bdos.BDOS, z80 *cpu.CPU, mem *memory.Memory) *CCP {
-	c := &CCP{bdos: b, cpu: z80, mem: mem}
+func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *cpu.CPU, mem *memory.Memory,
+	screen *ui.Screen, bar *ui.StatusBar, router *bdos.InputRouter) *CCP {
+
+	c := &CCP{
+		bdos:        b,
+		diskIO:      diskIO,
+		cpu:         z80,
+		mem:         mem,
+		screen:      screen,
+		statusBar:   bar,
+		inputRouter: router,
+	}
 	c.biosHandlers = bios.Handlers{
 		BDOS:     b.Dispatch,
 		WarmBoot: c.WarmBoot,
@@ -43,8 +57,9 @@ func New(b *bdos.BDOS, z80 *cpu.CPU, mem *memory.Memory) *CCP {
 	return c
 }
 
-// Run is the main CCP loop. Returns when stdin is closed.
+// Run is the main CCP loop. Returns when stdin is closed or user quits.
 func (c *CCP) Run() {
+	c.refreshStatusBar()
 	for {
 		c.prompt()
 		line, eof := c.readLine()
@@ -52,21 +67,20 @@ func (c *CCP) Run() {
 			return
 		}
 		if line == "" {
+			c.refreshStatusBar()
 			continue
 		}
 		c.execute(line)
+		c.refreshStatusBar()
 	}
 }
 
-// WarmBoot is called by the BIOS warm-boot trap (CALL 0 / port 1).
-// It halts the CPU so the current runProgram() call returns,
-// then the outer Run() loop restarts and shows the prompt again.
+// WarmBoot halts the CPU so runProgram() returns, then the CCP restarts.
 func (c *CCP) WarmBoot() {
 	fmt.Print("\r\n")
 	c.cpu.Halted = true
 }
 
-// prompt prints the CP/M drive prompt.
 func (c *CCP) prompt() {
 	drive, user := c.bdos.DriveUser()
 	if user == 0 {
@@ -76,14 +90,15 @@ func (c *CCP) prompt() {
 	}
 }
 
-// readLine reads a line of input from the console.
-// Returns ("", true) on EOF.
 func (c *CCP) readLine() (string, bool) {
+	// Check for operator console request before reading
+	if c.inputRouter != nil && c.inputRouter.CheckOperator() {
+		c.showOperator()
+	}
 	buf, eof := c.bdos.ReadConsoleLine(128)
 	return strings.TrimSpace(strings.ToUpper(buf)), eof
 }
 
-// execute parses and dispatches a command line.
 func (c *CCP) execute(line string) {
 	cmd, args := splitCommand(line)
 	if cmd == "" {
@@ -122,10 +137,7 @@ func (c *CCP) currentUser() int {
 	return user
 }
 
-// runCOM finds and executes a .COM file.
-// name may have a drive prefix ("C:DUMP") or be bare ("DUMP").
 func (c *CCP) runCOM(name, args string) {
-	// Resolve drive prefix on command name
 	comName := name
 	explicitDrive := -1
 	if len(name) >= 3 && name[1] == ':' {
@@ -154,7 +166,6 @@ func (c *CCP) runCOM(name, args string) {
 	}
 	c.mem.Load(addrTPA, data)
 
-	// Set up command tail at 0x0080: [len][space+args][0x0D]
 	tail := " " + args
 	if len(tail) > 126 {
 		tail = tail[:126]
@@ -165,16 +176,10 @@ func (c *CCP) runCOM(name, args string) {
 	}
 	c.mem.Write(addrTail+1+uint16(len(tail)), 0x0D)
 
-	// Set up FCBs from arguments
 	setupFCBs(c.mem, c.bdos, args)
-
-	// Re-install BIOS traps (TPA clear may have wiped 0x0000–0x0007)
 	bios.Init(c.mem, c.cpu, c.biosHandlers)
-
-	// Update system clock in Z80 system page before launch
 	c.bdos.UpdateSystemClock()
 
-	// Run program
 	c.cpu.SP = addrSP
 	c.cpu.PC = addrTPA
 	c.cpu.Halted = false
@@ -183,10 +188,89 @@ func (c *CCP) runCOM(name, args string) {
 }
 
 // runProgram executes Z80 code until the CPU halts.
+// Checks for operator console trigger every ~10,000 steps.
 func (c *CCP) runProgram() {
+	steps := 0
 	for !c.cpu.Halted {
 		c.cpu.Step()
+		steps++
+		if steps%10000 == 0 && c.inputRouter != nil {
+			if c.inputRouter.CheckOperator() {
+				c.showOperator()
+			}
+		}
 	}
+}
+
+// showOperator displays the operator console and handles drive changes.
+func (c *CCP) showOperator() {
+	if c.screen == nil || !c.screen.Active() || c.inputRouter == nil {
+		return
+	}
+
+	slots := c.driveSlots()
+	result := ui.ShowOperator(
+		c.screen,
+		slots,
+		c.inputRouter.Bytes(),
+		c.mountImage,
+		c.unmountDrive,
+	)
+	c.refreshStatusBar()
+
+	switch result {
+	case ui.OperatorReset:
+		c.cpu.Halted = true
+	case ui.OperatorQuit:
+		os.Exit(0)
+	}
+}
+
+// mountImage mounts a disk image on the given drive index.
+func (c *CCP) mountImage(driveIdx int, imagePath string) error {
+	var geom *disk.Geometry
+	g, _, ok := disk.GuessGeometry(imagePath)
+	if ok {
+		geom = &g
+	}
+	img, err := disk.Open(imagePath, true, geom)
+	if err != nil {
+		return err
+	}
+	drv := disk.NewDrive(img, 0)
+	c.bdos.RemountDrive(driveIdx, drv)
+	c.diskIO.RemountDrive(driveIdx, drv)
+	return nil
+}
+
+// unmountDrive unmounts a drive.
+func (c *CCP) unmountDrive(driveIdx int) {
+	c.bdos.Unmount(driveIdx)
+	c.diskIO.Unmount(driveIdx)
+}
+
+// driveSlots builds the current drive slot list for the UI.
+func (c *CCP) driveSlots() []ui.DriveSlot {
+	slots := make([]ui.DriveSlot, 16)
+	for i := range slots {
+		slots[i].Letter = byte('A' + i)
+		path, ro, mounted := c.bdos.DriveInfo(i)
+		if !mounted {
+			slots[i].Empty = true
+		} else {
+			slots[i].ImagePath = path
+			slots[i].ReadOnly = ro
+		}
+	}
+	return slots
+}
+
+// refreshStatusBar updates the status bar with current drive state.
+func (c *CCP) refreshStatusBar() {
+	if c.statusBar == nil {
+		return
+	}
+	c.statusBar.Update(c.driveSlots())
 }
 
 // splitCommand splits "CMD ARGS" into ("CMD", "ARGS").
@@ -199,15 +283,11 @@ func splitCommand(line string) (string, string) {
 	return strings.TrimSpace(line[:sp]), strings.TrimSpace(line[sp+1:])
 }
 
-// setupFCBs builds FCB1 (0x005C) and FCB2 (0x006C) from the argument string.
-// Name/ext bytes are space-filled (0x20) per CP/M convention; control bytes are zero.
 func setupFCBs(mem *memory.Memory, b *bdos.BDOS, args string) {
 	initFCB(mem, addrFCB1)
 	initFCB(mem, addrFCB2)
-
 	parts := strings.Fields(args)
 	drive, user := b.DriveUser()
-
 	if len(parts) > 0 {
 		fillFCB(mem, addrFCB1, parts[0], drive, user)
 	}
@@ -216,23 +296,19 @@ func setupFCBs(mem *memory.Memory, b *bdos.BDOS, args string) {
 	}
 }
 
-// initFCB writes an empty FCB: drive=0, name/ext=spaces, all other bytes=0.
 func initFCB(mem *memory.Memory, addr uint16) {
-	mem.Write(addr, 0) // drive
+	mem.Write(addr, 0)
 	for i := uint16(1); i <= 11; i++ {
-		mem.Write(addr+i, 0x20) // name + ext: space-padded
+		mem.Write(addr+i, 0x20)
 	}
 	for i := uint16(12); i < 36; i++ {
-		mem.Write(addr+i, 0) // EX, S1, S2, RC, AL, CR, R: zero
+		mem.Write(addr+i, 0)
 	}
 }
 
-// fillFCB fills a 36-byte FCB at addr from a CP/M filename token like "B:HELLO.COM".
 func fillFCB(mem *memory.Memory, addr uint16, token string, defaultDrive, _ int) {
-	drv := byte(0) // 0 = default
+	drv := byte(0)
 	name := token
-
-	// Drive prefix: "A:HELLO.COM"
 	if len(token) >= 2 && token[1] == ':' {
 		d := token[0]
 		if d >= 'A' && d <= 'P' {
@@ -243,17 +319,12 @@ func fillFCB(mem *memory.Memory, addr uint16, token string, defaultDrive, _ int)
 		_ = defaultDrive
 		name = token[2:]
 	}
-
 	mem.Write(addr, drv)
-
-	// Parse name.ext
 	dot := strings.IndexByte(name, '.')
 	base, ext := name, ""
 	if dot >= 0 {
 		base, ext = name[:dot], name[dot+1:]
 	}
-
-	// Fill name (8 bytes, space-padded)
 	for i := uint16(0); i < 8; i++ {
 		if int(i) < len(base) {
 			mem.Write(addr+1+i, base[i])
@@ -261,7 +332,6 @@ func fillFCB(mem *memory.Memory, addr uint16, token string, defaultDrive, _ int)
 			mem.Write(addr+1+i, ' ')
 		}
 	}
-	// Fill ext (3 bytes, space-padded)
 	for i := uint16(0); i < 3; i++ {
 		if int(i) < len(ext) {
 			mem.Write(addr+9+i, ext[i])
@@ -271,7 +341,6 @@ func fillFCB(mem *memory.Memory, addr uint16, token string, defaultDrive, _ int)
 	}
 }
 
-// parseDrivePattern splits "B:*.COM" into drive index (-1=current), pattern.
 func parseDrivePattern(arg string, currentDrive int) (int, string) {
 	if len(arg) >= 2 && arg[1] == ':' {
 		d := arg[0]
@@ -286,7 +355,6 @@ func parseDrivePattern(arg string, currentDrive int) (int, string) {
 	return currentDrive, arg
 }
 
-// exitErr prints an error to stderr.
 func exitErr(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "\r\n"+format+"\r\n", args...)
 }

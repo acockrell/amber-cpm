@@ -13,6 +13,7 @@ import (
 	"github.com/acockrell/amber/cpu"
 	"github.com/acockrell/amber/disk"
 	"github.com/acockrell/amber/memory"
+	"github.com/acockrell/amber/ui"
 )
 
 func main() {
@@ -27,6 +28,28 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 
+	// --- Terminal setup ---
+	screen := ui.NewScreen()
+	var bar *ui.StatusBar
+	if screen.Active() {
+		bar = ui.NewStatusBar(screen)
+	}
+
+	// Goroutine-based stdin reader (enables Ctrl+\ anywhere)
+	var router *bdos.InputRouter
+	if screen.Active() && *comFile == "" && *bootDrive == "" {
+		r, err := bdos.NewInputRouter()
+		if err != nil {
+			log.Fatalf("input router: %v", err)
+		}
+		router = r
+		if router != nil {
+			bdos.SetInputRouter(router)
+			defer router.Close()
+		}
+	}
+
+	// --- Emulator core ---
 	mem := memory.New()
 	z80  := cpu.New(mem)
 	z80.Reset()
@@ -50,27 +73,50 @@ func main() {
 		diskIO.Mount(idx, drv)
 	}
 
-	shell := ccp.New(b, z80, mem)
+	// Build drive slots for UI
+	slots := driveSlots(b)
+
+	// Splash screen (only in interactive TTY mode, not -run/-boot)
+	if screen.Active() && *comFile == "" && *bootDrive == "" {
+		var inputCh <-chan byte
+		if router != nil {
+			inputCh = router.Bytes()
+		}
+		ui.ShowSplash(screen, cfg.Machine, slots, inputCh)
+	}
+
+	// Initial status bar
+	if bar != nil {
+		bar.Update(slots)
+		screen.OnResize(func() { bar.Update(driveSlots(b)) })
+	}
+
+	// CCP and BIOS setup
+	shell := ccp.New(b, diskIO, z80, mem, screen, bar, router)
 	b.SetWarmBoot(shell.WarmBoot)
 
-	// Build BIOS handler set
 	h := diskIO.Handlers()
 	h.BDOS     = b.Dispatch
 	h.WarmBoot = shell.WarmBoot
 	h.CONST    = func() byte { return b.ConsoleStatus() }
 	h.CONIN    = func() byte { return b.ConsoleIn() }
 	h.CONOUT   = func(ch byte) { b.ConsoleOut(ch) }
-
 	bios.Init(mem, z80, h)
 
-	fmt.Fprintf(os.Stderr, "amber CP/M 3 — %s  %.1f MHz\n",
-		cfg.Machine, cfg.CPU.SpeedMHz)
+	// On exit: restore terminal
+	defer func() {
+		if screen.Active() {
+			screen.Reset()
+		}
+	}()
 
 	switch {
 	case *comFile != "":
+		fmt.Fprintf(os.Stderr, "amber CP/M 3 — %s\n", cfg.Machine)
 		runCOM(z80, mem, *comFile)
 
 	case *bootDrive != "":
+		fmt.Fprintf(os.Stderr, "amber CP/M 3 — %s\n", cfg.Machine)
 		idx := driveIndex(*bootDrive)
 		if idx < 0 {
 			log.Fatalf("invalid boot drive %q", *bootDrive)
@@ -82,7 +128,6 @@ func main() {
 	}
 }
 
-// runCOM loads a .COM file directly into TPA and executes it.
 func runCOM(z80 *cpu.CPU, mem *memory.Memory, path string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -96,8 +141,6 @@ func runCOM(z80 *cpu.CPU, mem *memory.Memory, path string) {
 	}
 }
 
-// bootFromDisk loads the bootstrap sector from the given drive and executes it.
-// The bootstrap is expected to use BIOS calls to load CPMLDR.COM.
 func bootFromDisk(z80 *cpu.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveIdx int) {
 	data, err := diskIO.ReadBootTrack(driveIdx)
 	if err != nil {
@@ -106,7 +149,7 @@ func bootFromDisk(z80 *cpu.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveId
 	mem.Load(0x0100, data)
 	z80.SP = 0xF000
 	z80.PC = 0x0100
-	fmt.Fprintf(os.Stderr, "Booting from drive %c...\n", 'A'+driveIdx)
+	fmt.Fprintf(os.Stderr, "Booting from drive %c... (--boot is a stub, not functional)\n", 'A'+driveIdx)
 	for !z80.Halted {
 		z80.Step()
 	}
@@ -143,4 +186,19 @@ func driveIndex(letter string) int {
 		return int(ch - 'A')
 	}
 	return -1
+}
+
+func driveSlots(b *bdos.BDOS) []ui.DriveSlot {
+	slots := make([]ui.DriveSlot, 16)
+	for i := range slots {
+		slots[i].Letter = byte('A' + i)
+		path, ro, mounted := b.DriveInfo(i)
+		if !mounted {
+			slots[i].Empty = true
+		} else {
+			slots[i].ImagePath = path
+			slots[i].ReadOnly = ro
+		}
+	}
+	return slots
 }

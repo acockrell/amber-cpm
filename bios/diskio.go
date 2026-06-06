@@ -118,6 +118,20 @@ func (d *DiskIO) sectran(logSec, tableAddr int) int {
 	return logSec + 1
 }
 
+// Unmount removes a drive from the DiskIO layer.
+func (d *DiskIO) Unmount(idx int) {
+	if idx >= 0 && idx < 16 {
+		d.drives[idx] = nil
+	}
+}
+
+// RemountDrive replaces a drive in the DiskIO layer.
+func (d *DiskIO) RemountDrive(idx int, drv *disk.Drive) {
+	if idx >= 0 && idx < 16 {
+		d.drives[idx] = drv
+	}
+}
+
 // ReadBootTrack reads the first sector of track 0 (the cold boot loader).
 // Returns up to 128 bytes of bootstrap code.
 func (d *DiskIO) ReadBootTrack(driveIdx int) ([]byte, error) {

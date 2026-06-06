@@ -18,8 +18,6 @@ func (b *BDOS) ConsoleIn() byte {
 // ConsoleOut outputs one character to the console.
 // Used by BIOS CONOUT handler.
 func (b *BDOS) ConsoleOut(ch byte) {
-	if ch != '\r' {
-		b.cpu.E = ch
-		b.fnConsoleOutput()
-	}
+	consoleWrite(string([]byte{ch}))
 }
+

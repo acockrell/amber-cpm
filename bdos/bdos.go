@@ -54,6 +54,35 @@ func New(z80 *cpu.CPU, mem *memory.Memory, warmBoot func()) *BDOS {
 // SetWarmBoot sets or replaces the warm-boot callback.
 func (b *BDOS) SetWarmBoot(fn func()) { b.warmBoot = fn }
 
+// Unmount removes the disk image from a drive slot.
+func (b *BDOS) Unmount(driveIdx int) {
+	if driveIdx < 0 || driveIdx >= 16 {
+		return
+	}
+	if b.drives[driveIdx] != nil {
+		b.drives[driveIdx].Close()
+		b.drives[driveIdx] = nil
+	}
+}
+
+// RemountDrive replaces the disk image in a drive slot.
+func (b *BDOS) RemountDrive(driveIdx int, drv *disk.Drive) {
+	b.Unmount(driveIdx)
+	b.drives[driveIdx] = drv
+}
+
+// DriveInfo returns path and readOnly for a drive slot. Empty string if not mounted.
+func (b *BDOS) DriveInfo(driveIdx int) (path string, readOnly bool, mounted bool) {
+	if driveIdx < 0 || driveIdx >= 16 || b.drives[driveIdx] == nil {
+		return "", false, false
+	}
+	d := b.drives[driveIdx]
+	if hfs, ok := d.Image.(*disk.HostFSImage); ok {
+		return hfs.Path(), d.ReadOnly, true
+	}
+	return "", d.ReadOnly, true
+}
+
 // Mount attaches a drive (0=A … 15=P).
 func (b *BDOS) Mount(driveIdx int, drv *disk.Drive) {
 	if driveIdx >= 0 && driveIdx < 16 {

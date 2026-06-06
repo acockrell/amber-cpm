@@ -172,6 +172,27 @@ Key fixes discovered through real-world testing:
 
 DATE.COM from Disk02 runs and shows correct month/day/time. Year display shows "<6" instead of "26" — confirmed Y2K bug in the 1983 program. Next: test DUMP, SID, ED, PIP.
 
+## UX Improvements (operator console, status bar, splash) ✓ DONE
+
+- `ui/screen.go` — Screen with ANSI scroll region; CP/M output stays in rows 1..H-1;
+  status bar at row H stays fixed. Auto-resize via SIGWINCH.
+- `ui/statusbar.go` — Drive slot listing with color (mounted=yellow, RO=green, empty=dim);
+  right-aligned `[Ctrl+\] Operator` hint.
+- `ui/splash.go` — Centered power-on boot screen showing machine name and drive listing;
+  auto-dismisses in 2s or on keypress.
+- `ui/operator.go` — Full-screen modal: 16 drive slots, arrow-key navigation,
+  M=mount (file picker for disks/ directory), U=unmount, R=reset, Q=resume.
+- `disk/geometry.go` — `GuessGeometry` infers HD geometry from file size for known sizes
+  (5/10/15/20/30 MB), falls back to manual if no match.
+- `bdos/input.go` — `InputRouter` goroutine reads stdin in raw mode; intercepts Ctrl+\\
+  (0x1C) and signals operator channel; CP/M reads through the byte channel.
+- `bdos/bdos.go` — `Unmount`, `RemountDrive`, `DriveInfo` for runtime drive management.
+- `bios/diskio.go` — Mirror `Unmount`/`RemountDrive`.
+- `ccp/ccp.go` — Refreshes status bar on each prompt; checks for operator console
+  trigger every 10,000 Z80 steps during program execution.
+
+Non-TTY mode (piped input) bypasses all UI for backwards compatibility. All tests pass.
+
 ## --boot flag status
 
 `--boot` is a stub and does not work. The Osborne Executive boot sector:
