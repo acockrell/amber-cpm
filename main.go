@@ -96,6 +96,12 @@ func main() {
 	shell := ccp.New(b, diskIO, z80, mem, screen, bar, router)
 	b.SetWarmBoot(shell.WarmBoot)
 
+	// Wire Ctrl+\ callback so the operator console pops up immediately
+	// (not after another keypress)
+	if router != nil {
+		router.SetOperatorCallback(shell.ShowOperator)
+	}
+
 	h := diskIO.Handlers()
 	h.BDOS     = b.Dispatch
 	h.WarmBoot = shell.WarmBoot

@@ -10,11 +10,17 @@ import (
 // or to the operator console signal channel.
 // Ctrl+\ (0x1C) is intercepted and never forwarded to CP/M.
 type InputRouter struct {
-	rawState   *term.State
-	ch         chan byte
-	operatorCh chan struct{}
-	eofCh      chan struct{}
+	rawState         *term.State
+	ch               chan byte
+	operatorCh       chan struct{}
+	eofCh            chan struct{}
+	operatorCallback func()
 }
+
+// SetOperatorCallback registers a function to call when Ctrl+\ is detected
+// during a blocking ReadByte. The callback runs synchronously on the calling
+// goroutine (not the reader goroutine).
+func (r *InputRouter) SetOperatorCallback(fn func()) { r.operatorCallback = fn }
 
 // NewInputRouter puts stdin into raw mode and starts the reader goroutine.
 // Returns (nil, nil) if stdin is not a TTY.
@@ -59,13 +65,22 @@ func (r *InputRouter) readLoop() {
 }
 
 // ReadByte blocks until a byte is available from stdin.
+// If Ctrl+\ is pressed during the wait, the registered operator callback is
+// invoked synchronously and ReadByte continues waiting for a normal byte.
 func (r *InputRouter) ReadByte() byte {
-	select {
-	case b := <-r.ch:
-		return b
-	case <-r.eofCh:
-		stdinEOF = true
-		return 0
+	for {
+		select {
+		case b := <-r.ch:
+			return b
+		case <-r.operatorCh:
+			if r.operatorCallback != nil {
+				r.operatorCallback()
+			}
+			// loop: keep waiting for a real byte
+		case <-r.eofCh:
+			stdinEOF = true
+			return 0
+		}
 	}
 }
 

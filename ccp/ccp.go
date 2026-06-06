@@ -97,7 +97,7 @@ func (c *CCP) prompt() {
 func (c *CCP) readLine() (string, bool) {
 	// Check for operator console request before reading
 	if c.inputRouter != nil && c.inputRouter.CheckOperator() {
-		c.showOperator()
+		c.ShowOperator()
 	}
 	buf, eof := c.bdos.ReadConsoleLine(128)
 	return strings.TrimSpace(strings.ToUpper(buf)), eof
@@ -203,14 +203,14 @@ func (c *CCP) runProgram() {
 		steps++
 		if steps%10000 == 0 && c.inputRouter != nil {
 			if c.inputRouter.CheckOperator() {
-				c.showOperator()
+				c.ShowOperator()
 			}
 		}
 	}
 }
 
-// showOperator displays the operator console and handles drive changes.
-func (c *CCP) showOperator() {
+// ShowOperator displays the operator console and handles drive changes.
+func (c *CCP) ShowOperator() {
 	if c.screen == nil || !c.screen.Active() || c.inputRouter == nil {
 		return
 	}

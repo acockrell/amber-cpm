@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // OperatorResult is what the operator console returns to the caller.
@@ -44,7 +45,13 @@ func ShowOperator(
 		drawOperator(screen, slots, selected)
 		ch := <-input
 		switch ch {
-		case 0x1B, 0x03: // Esc or Ctrl-C: resume CP/M
+		case 0x1B: // Esc — could be bare Esc or start of arrow-key sequence
+			if isArrow(input, &selected, len(slots)) {
+				continue
+			}
+			redrawAfter(screen)
+			return OperatorResume
+		case 0x03: // Ctrl-C: resume CP/M
 			redrawAfter(screen)
 			return OperatorResume
 		case 'q', 'Q': // Q: power off (quit amber)
@@ -70,32 +77,52 @@ func ShowOperator(
 						strings.HasSuffix(strings.ToLower(path), ".td0")
 				}
 			}
-		case 'A' - '@': // Ctrl-A / up arrow fallback
+		case 'k', 'K': // vi-style up
 			if selected > 0 {
 				selected--
 			}
-		case 'B' - '@': // Ctrl-B / down arrow fallback
+		case 'j', 'J': // vi-style down
 			if selected < len(slots)-1 {
 				selected++
 			}
-		default:
-			if ch == 0x1B { // escape sequence (arrow keys)
-				b1 := readWithTimeout(input)
-				b2 := readWithTimeout(input)
-				if b1 == '[' {
-					switch b2 {
-					case 'A':
-						if selected > 0 {
-							selected--
-						}
-					case 'B':
-						if selected < len(slots)-1 {
-							selected++
-						}
-					}
-				}
-			}
 		}
+	}
+}
+
+// isArrow consumes the rest of an arrow-key escape sequence ("[A", "[B", etc.)
+// and updates selected accordingly. Returns true if it was an arrow key,
+// false if the 0x1B was a bare Esc.
+func isArrow(input <-chan byte, selected *int, n int) bool {
+	b1, ok := readTimeout(input, 100*time.Millisecond)
+	if !ok || b1 != '[' {
+		return false
+	}
+	b2, ok := readTimeout(input, 50*time.Millisecond)
+	if !ok {
+		return false
+	}
+	switch b2 {
+	case 'A': // up
+		if *selected > 0 {
+			*selected--
+		}
+		return true
+	case 'B': // down
+		if *selected < n-1 {
+			*selected++
+		}
+		return true
+	}
+	return true // unknown sequence, still consumed
+}
+
+// readTimeout reads one byte from input with a timeout.
+func readTimeout(ch <-chan byte, d time.Duration) (byte, bool) {
+	select {
+	case b := <-ch:
+		return b, true
+	case <-time.After(d):
+		return 0, false
 	}
 }
 
@@ -211,26 +238,22 @@ func pickFile(screen *Screen, input <-chan byte, dir string) string {
 		drawFilePicker(screen, files, sel)
 		ch := <-input
 		switch {
-		case ch == 'q' || ch == 'Q' || ch == 0x1B:
+		case ch == 0x1B:
+			if isArrow(input, &sel, len(files)) {
+				continue
+			}
+			return ""
+		case ch == 'q' || ch == 'Q':
 			return ""
 		case ch == '\r' || ch == '\n':
 			return files[sel]
-		default:
-			if ch == 0x1B {
-				b1 := readWithTimeout(input)
-				b2 := readWithTimeout(input)
-				if b1 == '[' {
-					switch b2 {
-					case 'A':
-						if sel > 0 {
-							sel--
-						}
-					case 'B':
-						if sel < len(files)-1 {
-							sel++
-						}
-					}
-				}
+		case ch == 'k' || ch == 'K':
+			if sel > 0 {
+				sel--
+			}
+		case ch == 'j' || ch == 'J':
+			if sel < len(files)-1 {
+				sel++
 			}
 		}
 	}
@@ -284,15 +307,6 @@ func drawFilePicker(screen *Screen, files []string, selected int) {
 
 	line(2+maxVisible, dim+"│"+strings.Repeat(" ", inner)+"│"+reset)
 	line(3+maxVisible, dim+"└"+strings.Repeat("─", inner)+"┘"+reset)
-}
-
-func readWithTimeout(ch <-chan byte) byte {
-	select {
-	case b := <-ch:
-		return b
-	default:
-		return 0
-	}
 }
 
 // redrawAfter clears the operator console overlay by restoring the scroll
