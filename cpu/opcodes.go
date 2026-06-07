@@ -23,18 +23,26 @@ func (c *CPU) execOp(op byte) int {
 
 	// LD (rr), A
 	case 0x02: // LD (BC), A
-		c.Mem.Write(c.BC(), c.A)
+		bc := c.BC()
+		c.Mem.Write(bc, c.A)
+		c.WZ = uint16(c.A)<<8 | uint16(byte(bc+1))
 		return 7
 	case 0x12: // LD (DE), A
-		c.Mem.Write(c.DE(), c.A)
+		de := c.DE()
+		c.Mem.Write(de, c.A)
+		c.WZ = uint16(c.A)<<8 | uint16(byte(de+1))
 		return 7
 
 	// LD A, (rr)
 	case 0x0A: // LD A, (BC)
-		c.A = c.Mem.Read(c.BC())
+		bc := c.BC()
+		c.A = c.Mem.Read(bc)
+		c.WZ = bc + 1
 		return 7
 	case 0x1A: // LD A, (DE)
-		c.A = c.Mem.Read(c.DE())
+		de := c.DE()
+		c.A = c.Mem.Read(de)
+		c.WZ = de + 1
 		return 7
 
 	// INC rr
@@ -151,6 +159,8 @@ func (c *CPU) execOp(op byte) int {
 		c.setFlag(FlagC, c.A&1 != 0)
 		c.setFlag(FlagH, false)
 		c.setFlag(FlagN, false)
+		c.setFlag(FlagF5, c.A&0x20 != 0)
+		c.setFlag(FlagF3, c.A&0x08 != 0)
 		return 4
 	case 0x0F: // RRCA
 		carry := c.A & 1
@@ -158,6 +168,8 @@ func (c *CPU) execOp(op byte) int {
 		c.setFlag(FlagC, carry != 0)
 		c.setFlag(FlagH, false)
 		c.setFlag(FlagN, false)
+		c.setFlag(FlagF5, c.A&0x20 != 0)
+		c.setFlag(FlagF3, c.A&0x08 != 0)
 		return 4
 	case 0x17: // RLA
 		carry := byte(0)
@@ -168,6 +180,8 @@ func (c *CPU) execOp(op byte) int {
 		c.A = (c.A << 1) | carry
 		c.setFlag(FlagH, false)
 		c.setFlag(FlagN, false)
+		c.setFlag(FlagF5, c.A&0x20 != 0)
+		c.setFlag(FlagF3, c.A&0x08 != 0)
 		return 4
 	case 0x1F: // RRA
 		carry := byte(0)
@@ -178,6 +192,8 @@ func (c *CPU) execOp(op byte) int {
 		c.A = (c.A >> 1) | carry
 		c.setFlag(FlagH, false)
 		c.setFlag(FlagN, false)
+		c.setFlag(FlagF5, c.A&0x20 != 0)
+		c.setFlag(FlagF3, c.A&0x08 != 0)
 		return 4
 
 	// DAA / CPL / SCF / CCF
@@ -192,31 +208,37 @@ func (c *CPU) execOp(op byte) int {
 		c.setFlag(FlagF3, c.A&0x08 != 0)
 		return 4
 	case 0x37: // SCF
+		priorF := c.F
 		c.setFlag(FlagC, true)
 		c.setFlag(FlagH, false)
 		c.setFlag(FlagN, false)
-		c.setFlag(FlagF5, c.A&0x20 != 0)
-		c.setFlag(FlagF3, c.A&0x08 != 0)
+		c.setFlag(FlagF5, (priorF|c.A)&0x20 != 0)
+		c.setFlag(FlagF3, (priorF|c.A)&0x08 != 0)
 		return 4
 	case 0x3F: // CCF
+		priorF := c.F
 		c.setFlag(FlagH, c.flagC())
 		c.F ^= FlagC
 		c.setFlag(FlagN, false)
-		c.setFlag(FlagF5, c.A&0x20 != 0)
-		c.setFlag(FlagF3, c.A&0x08 != 0)
+		c.setFlag(FlagF5, (priorF|c.A)&0x20 != 0)
+		c.setFlag(FlagF3, (priorF|c.A)&0x08 != 0)
 		return 4
 
 	// ADD HL, rr
 	case 0x09:
+		c.WZ = c.HL() + 1
 		c.addHL16(c.BC())
 		return 11
 	case 0x19:
+		c.WZ = c.HL() + 1
 		c.addHL16(c.DE())
 		return 11
 	case 0x29:
+		c.WZ = c.HL() + 1
 		c.addHL16(c.HL())
 		return 11
 	case 0x39:
+		c.WZ = c.HL() + 1
 		c.addHL16(c.SP)
 		return 11
 
@@ -224,18 +246,24 @@ func (c *CPU) execOp(op byte) int {
 	case 0x22: // LD (nn), HL
 		addr := c.fetch16()
 		c.Mem.Write16(addr, c.HL())
+		c.WZ = addr + 1
 		return 16
 	case 0x2A: // LD HL, (nn)
 		addr := c.fetch16()
 		c.SetHL(c.Mem.Read16(addr))
+		c.WZ = addr + 1
 		return 16
 
 	// LD (nn), A and LD A, (nn)
 	case 0x32: // LD (nn), A
-		c.Mem.Write(c.fetch16(), c.A)
+		addr := c.fetch16()
+		c.Mem.Write(addr, c.A)
+		c.WZ = uint16(c.A)<<8 | uint16(byte(addr+1))
 		return 13
 	case 0x3A: // LD A, (nn)
-		c.A = c.Mem.Read(c.fetch16())
+		addr := c.fetch16()
+		c.A = c.Mem.Read(addr)
+		c.WZ = addr + 1
 		return 13
 
 	// EX AF, AF'
@@ -412,6 +440,7 @@ func (c *CPU) execOp(op byte) int {
 	// JP nn
 	case 0xC3:
 		c.PC = c.fetch16()
+		c.WZ = c.PC
 		return 10
 
 	// JP (HL)
@@ -442,6 +471,7 @@ func (c *CPU) execOp(op byte) int {
 		nn := c.fetch16()
 		c.push(c.PC)
 		c.PC = nn
+		c.WZ = nn
 		return 17
 
 	// RST p
@@ -516,6 +546,7 @@ func (c *CPU) execOp(op byte) int {
 		hl := c.HL()
 		c.SetHL(c.Mem.Read16(c.SP))
 		c.Mem.Write16(c.SP, hl)
+		c.WZ = c.HL()
 		return 19
 
 	// EXX

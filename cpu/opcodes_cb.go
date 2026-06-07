@@ -28,10 +28,11 @@ func (c *CPU) execCB() int {
 		n := uint((op >> 3) & 7)
 		switch op >> 6 {
 		case 1: // BIT n, r
-			c.bit(n, v)
 			if r == 6 {
+				c.bitMem(n, v, byte(c.WZ>>8))
 				return 12
 			}
+			c.bit(n, v)
 			return 8
 		case 2: // RES n, r
 			result = v &^ (1 << n)

@@ -210,7 +210,7 @@ func (c *CPU) execXY(xy *uint16) int {
 		*xy = (*xy & 0x00FF) | (*xy & 0xFF00)
 		return 8 // LD xyH, xyH (nop)
 	case 0x65:
-		*xy = (*xy & 0xFF00) | ((*xy & 0xFF00) >> 8)
+		*xy = (*xy & 0x00FF) | ((*xy & 0x00FF) << 8)
 		return 8 // LD xyH, xyL
 	case 0x67:
 		*xy = (*xy & 0x00FF) | uint16(c.A)<<8

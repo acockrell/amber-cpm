@@ -57,30 +57,46 @@ func (c *CPU) execED() int {
 
 	// LD (nn), rr
 	case 0x43:
-		c.Mem.Write16(c.fetch16(), c.BC())
+		addr := c.fetch16()
+		c.Mem.Write16(addr, c.BC())
+		c.WZ = addr + 1
 		return 20
 	case 0x53:
-		c.Mem.Write16(c.fetch16(), c.DE())
+		addr := c.fetch16()
+		c.Mem.Write16(addr, c.DE())
+		c.WZ = addr + 1
 		return 20
 	case 0x63:
-		c.Mem.Write16(c.fetch16(), c.HL())
+		addr := c.fetch16()
+		c.Mem.Write16(addr, c.HL())
+		c.WZ = addr + 1
 		return 20
 	case 0x73:
-		c.Mem.Write16(c.fetch16(), c.SP)
+		addr := c.fetch16()
+		c.Mem.Write16(addr, c.SP)
+		c.WZ = addr + 1
 		return 20
 
 	// LD rr, (nn)
 	case 0x4B:
-		c.SetBC(c.Mem.Read16(c.fetch16()))
+		addr := c.fetch16()
+		c.SetBC(c.Mem.Read16(addr))
+		c.WZ = addr + 1
 		return 20
 	case 0x5B:
-		c.SetDE(c.Mem.Read16(c.fetch16()))
+		addr := c.fetch16()
+		c.SetDE(c.Mem.Read16(addr))
+		c.WZ = addr + 1
 		return 20
 	case 0x6B:
-		c.SetHL(c.Mem.Read16(c.fetch16()))
+		addr := c.fetch16()
+		c.SetHL(c.Mem.Read16(addr))
+		c.WZ = addr + 1
 		return 20
 	case 0x7B:
-		c.SP = c.Mem.Read16(c.fetch16())
+		addr := c.fetch16()
+		c.SP = c.Mem.Read16(addr)
+		c.WZ = addr + 1
 		return 20
 
 	// NEG

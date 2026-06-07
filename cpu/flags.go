@@ -55,7 +55,7 @@ func (c *CPU) add8(val byte) {
 	c.setFlag(FlagC, result > 0xFF)
 	c.setFlag(FlagH, (c.A&0x0F)+(val&0x0F) > 0x0F)
 	c.setFlag(FlagN, false)
-	overflow := (c.A^val^0x80)&(^(c.A ^ val)) // overflow if sign bits differ in operands but same in result
+	overflow := ^(c.A ^ val) & (c.A ^ byte(result))
 	c.setFlag(FlagPV, overflow&0x80 != 0)
 	c.A = byte(result)
 	c.setFlagsSZ(c.A)
@@ -295,39 +295,47 @@ func (c *CPU) srl(v byte) byte {
 	return result
 }
 
-// bit tests bit n of v, sets Z, H, N flags.
+// bit tests bit n of v, sets Z, H, N flags. F3/F5 come from v.
 func (c *CPU) bit(n uint, v byte) {
+	c.bitMem(n, v, v)
+}
+
+// bitMem tests bit n of v but takes F3/F5 from src (used for BIT n,(HL)
+// where src is MEMPTR high byte, and BIT n,(IX+d) where src is high byte
+// of the indexed address).
+func (c *CPU) bitMem(n uint, v, src byte) {
 	c.setFlag(FlagZ, v&(1<<n) == 0)
-	c.setFlag(FlagPV, v&(1<<n) == 0) // PV mirrors Z for BIT
+	c.setFlag(FlagPV, v&(1<<n) == 0)
 	c.setFlag(FlagH, true)
 	c.setFlag(FlagN, false)
 	c.setFlag(FlagS, n == 7 && v&0x80 != 0)
-	// F3/F5 from v for BIT (HL) and from WZ for BIT (IX+d)
-	c.setFlag(FlagF5, v&0x20 != 0)
-	c.setFlag(FlagF3, v&0x08 != 0)
+	c.setFlag(FlagF5, src&0x20 != 0)
+	c.setFlag(FlagF3, src&0x08 != 0)
 }
 
 // daa performs decimal adjust on A.
 func (c *CPU) daa() {
 	a := c.A
-	f := c.F
+	oldH := c.flagH()
+	oldC := c.flagC()
+	negative := c.flagN()
 	correction := byte(0)
-	if f&FlagH != 0 || (!c.flagN() && (a&0x0F) > 9) {
+	newC := false
+	if oldH || (a&0x0F) > 9 {
 		correction |= 0x06
 	}
-	if f&FlagC != 0 || (!c.flagN() && a > 0x99) {
+	if oldC || a > 0x99 {
 		correction |= 0x60
-		c.setFlag(FlagC, true)
+		newC = true
 	}
-	if c.flagN() {
-		c.A -= correction
+	if negative {
+		c.A = a - correction
 	} else {
-		c.A += correction
+		c.A = a + correction
 	}
-	c.setFlag(FlagH, false)
-	c.setFlag(FlagS, c.A&0x80 != 0)
-	c.setFlag(FlagZ, c.A == 0)
+	newH := (a^c.A)&0x10 != 0
+	c.setFlag(FlagC, newC)
+	c.setFlag(FlagH, newH)
 	c.setFlag(FlagPV, parity(c.A))
-	c.setFlag(FlagF5, c.A&0x20 != 0)
-	c.setFlag(FlagF3, c.A&0x08 != 0)
+	c.setFlagsSZ(c.A)
 }
