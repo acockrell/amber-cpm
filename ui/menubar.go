@@ -66,7 +66,7 @@ func (mb *MenuBar) buildBar(focusIdx int) string {
 	var b strings.Builder
 	b.WriteString("\033[0m\033[7m") // reverse video for full bar
 	b.WriteString("  ")
-	b.WriteString(bold + cyan + "amber" + "\033[27m\033[7m\033[0m\033[7m") // brand
+	b.WriteString("\033[27m\033[48;2;40;40;40m\033[38;2;255;176;0m\033[1mAMBER\033[0m\033[7m") // brand
 	b.WriteString("  ")
 
 	for i, item := range mb.items {
