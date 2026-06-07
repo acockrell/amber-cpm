@@ -32,11 +32,7 @@ func main() {
 
 	// --- Terminal setup ---
 	screen := ui.NewScreen()
-	var bar *ui.StatusBar
 	var menuBar *ui.MenuBar
-	if screen.Active() {
-		bar = ui.NewStatusBar(screen)
-	}
 
 	// Goroutine-based stdin reader (enables Ctrl+\ anywhere)
 	var router *bdos.InputRouter
@@ -79,7 +75,7 @@ func main() {
 	slots := driveSlots(b)
 
 	// CCP and BIOS setup (must come before menu bar — menu bar holds refs to shell)
-	shell := ccp.New(b, diskIO, z80, mem, screen, bar, router)
+	shell := ccp.New(b, diskIO, z80, mem, screen, router)
 	b.SetWarmBoot(shell.WarmBoot)
 
 	// Build menu bar and wire callbacks
@@ -104,18 +100,10 @@ func main() {
 		ui.ShowSplash(screen, cfg.Machine, slots, inputCh)
 	}
 
-	// Draw menu bar and initial status bar (after splash clears the screen)
+	// Draw menu bar after splash clears the screen
 	if menuBar != nil {
 		menuBar.Render()
-	}
-	if bar != nil {
-		bar.Update(slots)
-		screen.OnResize(func() {
-			if menuBar != nil {
-				menuBar.Render()
-			}
-			bar.Update(driveSlots(b))
-		})
+		screen.OnResize(func() { menuBar.Render() })
 	}
 
 	h := diskIO.Handlers()

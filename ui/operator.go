@@ -8,6 +8,56 @@ import (
 	"time"
 )
 
+// ANSI color/style codes used across ui package.
+const (
+	reset  = "\033[0m"
+	bold   = "\033[1m"
+	dim    = "\033[2m"
+	cyan   = "\033[36m"
+	green  = "\033[32m"
+	yellow = "\033[33m"
+)
+
+// DriveSlot describes one drive's status for the UI.
+type DriveSlot struct {
+	Letter    byte   // 'A'..'P'
+	ImagePath string // full path or empty
+	ReadOnly  bool
+	Empty     bool
+}
+
+// ImageName returns the basename of the image path, truncated to maxLen runes.
+func (d DriveSlot) ImageName(maxLen int) string {
+	if d.Empty {
+		return "—"
+	}
+	runes := []rune(filepath.Base(d.ImagePath))
+	if len(runes) > maxLen {
+		return string(runes[:maxLen-1]) + "…"
+	}
+	return string(runes)
+}
+
+// visibleLen returns the number of visible columns in an ANSI-escaped string.
+func visibleLen(s string) int {
+	n := 0
+	inEscape := false
+	for _, r := range s {
+		if inEscape {
+			if r == 'm' {
+				inEscape = false
+			}
+			continue
+		}
+		if r == '\033' {
+			inEscape = true
+			continue
+		}
+		n++
+	}
+	return n
+}
+
 // OperatorResult is what the operator console returns to the caller.
 type OperatorResult int
 

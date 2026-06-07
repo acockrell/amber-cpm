@@ -30,7 +30,6 @@ type CCP struct {
 	mem          *memory.Memory
 	biosHandlers bios.Handlers
 	screen       *ui.Screen
-	statusBar    *ui.StatusBar
 	inputRouter  *bdos.InputRouter
 	menuRender   func() // called after operator console closes to repaint menu bar
 	menuTrigger  func() // called when menu key pressed (polling path)
@@ -47,7 +46,7 @@ func (c *CCP) SetMenuTrigger(fn func()) { c.menuTrigger = fn }
 
 // New creates a CCP instance.
 func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *cpu.CPU, mem *memory.Memory,
-	screen *ui.Screen, bar *ui.StatusBar, router *bdos.InputRouter) *CCP {
+	screen *ui.Screen, router *bdos.InputRouter) *CCP {
 
 	c := &CCP{
 		bdos:        b,
@@ -55,7 +54,6 @@ func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *cpu.CPU, mem *memory.Memory,
 		cpu:         z80,
 		mem:         mem,
 		screen:      screen,
-		statusBar:   bar,
 		inputRouter: router,
 	}
 	c.biosHandlers = bios.Handlers{
@@ -70,7 +68,6 @@ func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *cpu.CPU, mem *memory.Memory,
 
 // Run is the main CCP loop. Returns when stdin is closed or user quits.
 func (c *CCP) Run() {
-	c.refreshStatusBar()
 	for {
 		c.prompt()
 		line, eof := c.readLine()
@@ -78,15 +75,13 @@ func (c *CCP) Run() {
 			return
 		}
 		if line == "" {
-			c.refreshStatusBar()
-			continue
+					continue
 		}
 		c.execute(line)
 		if c.quit {
 			return
 		}
-		c.refreshStatusBar()
-	}
+		}
 }
 
 // WarmBoot halts the CPU so runProgram() returns, then the CCP restarts.
@@ -246,7 +241,6 @@ func (c *CCP) ShowOperator() {
 		c.unmountDrive,
 		c.menuRender,
 	)
-	c.refreshStatusBar()
 
 	switch result {
 	case ui.OperatorReset:
@@ -296,13 +290,6 @@ func (c *CCP) driveSlots() []ui.DriveSlot {
 	return slots
 }
 
-// refreshStatusBar updates the status bar with current drive state.
-func (c *CCP) refreshStatusBar() {
-	if c.statusBar == nil {
-		return
-	}
-	c.statusBar.Update(c.driveSlots())
-}
 
 // splitCommand splits "CMD ARGS" into ("CMD", "ARGS").
 func splitCommand(line string) (string, string) {
