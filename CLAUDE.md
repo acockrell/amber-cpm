@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Amber** — CP/M 3.0 emulator in Go targeting late-generation Z80 machines (primarily Osborne Executive, 1983). Emulates the full CP/M 3 BDOS function set including banked memory, file timestamps, and real period disk images (ImageDisk `.imd`, TeleDisk `.td0`).
 
-The Z80 core passes all 67 ZEXALL tests, including undocumented F3/F5 flag behavior, NMOS SCF/CCF quirks, and MEMPTR (WZ) tracking for `BIT n,(HL)`.
+The Z80 core lives in a sibling repository: [acockrell/amber-z80](https://github.com/acockrell/amber-z80) (package `z80`). It passes all 67 ZEXALL tests, including undocumented F3/F5 flag behavior, NMOS SCF/CCF quirks, and MEMPTR (WZ) tracking for `BIT n,(HL)`. During local development, `go.mod` uses a `replace` directive pointing at `../amber-z80`; switch to a tagged version when one is published.
 
 ## Commands
 
@@ -39,7 +39,6 @@ Launch the emulator:
 ```
 main.go
   ├── config/     TOML config + built-in machine profiles
-  ├── cpu/        Z80 processor (z80.go + opcodes_*.go + flags.go)
   ├── memory/     64K linear RAM + CP/M 3 banked memory
   ├── bdos/       100+ CP/M 3 system calls (api.go, file.go, console.go)
   ├── bios/       BIOS dispatch table + disk I/O state machine

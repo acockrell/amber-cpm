@@ -12,7 +12,7 @@ import (
 	"github.com/acockrell/amber/bios"
 	"github.com/acockrell/amber/ccp"
 	"github.com/acockrell/amber/config"
-	"github.com/acockrell/amber/cpu"
+	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber/disk"
 	"github.com/acockrell/amber/memory"
 	"github.com/acockrell/amber/ui"
@@ -49,7 +49,7 @@ func main() {
 
 	// --- Emulator core ---
 	mem := memory.New()
-	z80  := cpu.New(mem)
+	z80  := z80.New(mem)
 	z80.Reset()
 
 	diskIO := bios.NewDiskIO(mem)
@@ -152,7 +152,7 @@ func main() {
 	}
 }
 
-func runCOM(z80 *cpu.CPU, mem *memory.Memory, path string) {
+func runCOM(z80 *z80.CPU, mem *memory.Memory, path string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		log.Fatalf("load %s: %v", path, err)
@@ -165,7 +165,7 @@ func runCOM(z80 *cpu.CPU, mem *memory.Memory, path string) {
 	}
 }
 
-func bootFromDisk(z80 *cpu.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveIdx int) {
+func bootFromDisk(z80 *z80.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveIdx int) {
 	data, err := diskIO.ReadBootTrack(driveIdx)
 	if err != nil {
 		log.Fatalf("boot: %v", err)

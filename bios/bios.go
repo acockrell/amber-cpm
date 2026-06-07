@@ -12,7 +12,7 @@
 package bios
 
 import (
-	"github.com/acockrell/amber/cpu"
+	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber/memory"
 )
 
@@ -82,7 +82,7 @@ type Handlers struct {
 }
 
 // Init installs system page traps, BIOS jump table, and CPU I/O handlers.
-func Init(mem *memory.Memory, z80 *cpu.CPU, h Handlers) {
+func Init(mem *memory.Memory, z80 *z80.CPU, h Handlers) {
 	installTraps(mem)
 	installBIOSTable(mem)
 	installIOHandlers(z80, h)
@@ -125,7 +125,7 @@ func BIOSEntry(idx int) uint16 {
 }
 
 // installIOHandlers wires the CPU's Out/In functions to the handler set.
-func installIOHandlers(z80 *cpu.CPU, h Handlers) {
+func installIOHandlers(z80 *z80.CPU, h Handlers) {
 	z80.Out = func(port uint16, val byte) {
 		p := byte(port)
 		switch p {

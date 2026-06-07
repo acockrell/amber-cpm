@@ -8,7 +8,7 @@ import (
 
 	"github.com/acockrell/amber/bdos"
 	"github.com/acockrell/amber/bios"
-	"github.com/acockrell/amber/cpu"
+	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber/disk"
 	"github.com/acockrell/amber/memory"
 	"github.com/acockrell/amber/ui"
@@ -26,7 +26,7 @@ const (
 type CCP struct {
 	bdos         *bdos.BDOS
 	diskIO       *bios.DiskIO
-	cpu          *cpu.CPU
+	cpu          *z80.CPU
 	mem          *memory.Memory
 	biosHandlers bios.Handlers
 	screen       *ui.Screen
@@ -45,7 +45,7 @@ func (c *CCP) SetMenuRender(fn func()) { c.menuRender = fn }
 func (c *CCP) SetMenuTrigger(fn func()) { c.menuTrigger = fn }
 
 // New creates a CCP instance.
-func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *cpu.CPU, mem *memory.Memory,
+func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *z80.CPU, mem *memory.Memory,
 	screen *ui.Screen, router *bdos.InputRouter) *CCP {
 
 	c := &CCP{

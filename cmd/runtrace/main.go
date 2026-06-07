@@ -9,7 +9,7 @@ import (
 
 	"github.com/acockrell/amber/bdos"
 	"github.com/acockrell/amber/bios"
-	"github.com/acockrell/amber/cpu"
+	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber/disk"
 	"github.com/acockrell/amber/memory"
 )
@@ -35,7 +35,7 @@ func main() {
 	drv := disk.NewDrive(img, *sysTracks)
 
 	mem := memory.New()
-	z80  := cpu.New(mem)
+	z80  := z80.New(mem)
 	z80.Reset()
 
 	b := bdos.New(z80, mem, func() { z80.Halted = true })

@@ -8,14 +8,14 @@ import (
 	"os"
 
 	"github.com/acockrell/amber/bios"
-	"github.com/acockrell/amber/cpu"
+	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber/disk"
 	"github.com/acockrell/amber/memory"
 )
 
 // BDOS holds all state for the CP/M 3 operating system layer.
 type BDOS struct {
-	cpu    *cpu.CPU
+	cpu    *z80.CPU
 	mem    *memory.Memory
 	drives [16]*disk.Drive // A–P; nil = not mounted
 
@@ -40,7 +40,7 @@ type BDOS struct {
 type Drive = disk.Drive
 
 // New creates a BDOS instance. warmBoot is invoked on system reset / CALL 0.
-func New(z80 *cpu.CPU, mem *memory.Memory, warmBoot func()) *BDOS {
+func New(z80 *z80.CPU, mem *memory.Memory, warmBoot func()) *BDOS {
 	b := &BDOS{
 		cpu:       z80,
 		mem:       mem,
