@@ -36,5 +36,5 @@ clean: ## Remove build artifacts
 run: build ## Build and run with default config
 	./$(BINARY)
 
-zexall: build ## Run Zexall Z80 validation suite (requires zexall.com in ./testdata/)
-	./$(BINARY) -config testdata/zexall.toml
+zexall: build ## Run Zexall Z80 validation suite (~10 min)
+	./$(BINARY) -run testdata/zexall.com
