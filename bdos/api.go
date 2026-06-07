@@ -209,10 +209,15 @@ func (b *BDOS) loadFileFromDriveOpts(driveIdx, user int, name, ext string, trimE
 		return nil, fmt.Errorf("not found")
 	}
 
-	// Count total records from all extents
+	// Total records = highest (ExtentNumber × 128 + RC) across entries.
+	// Summing RC undercounts multi-extent files by 128 records per
+	// non-last extent.
 	totalRecs := 0
 	for _, e := range entries {
-		totalRecs += int(e.RC)
+		n := e.ExtentNumber()*128 + int(e.RC)
+		if n > totalRecs {
+			totalRecs = n
+		}
 	}
 
 	var data []byte

@@ -522,7 +522,10 @@ func (b *BDOS) fnComputeFileSize() {
 	} else {
 		entries, _, _ := d.FS.FindEntries(b.user, fcb.Name, fcb.Ext)
 		for _, e := range entries {
-			size += int(e.RC)
+			n := e.ExtentNumber()*128 + int(e.RC)
+			if n > size {
+				size = n
+			}
 		}
 	}
 
