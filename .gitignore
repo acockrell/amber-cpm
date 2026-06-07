@@ -26,3 +26,6 @@ disks/
 .idea/
 *.swp
 *~
+
+# Claude Code session state
+.claude/
