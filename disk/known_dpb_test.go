@@ -8,14 +8,23 @@ func TestKnownDPB_Osborne1SSSD(t *testing.T) {
 	if !ok {
 		t.Fatal("expected Osborne 1 SSSD to be a known format")
 	}
-	if p.BSH != 3 || p.BLM != 7 {
-		t.Errorf("BSH/BLM = %d/%d, want 3/7 (1 KB blocks)", p.BSH, p.BLM)
+	if p.BSH != 4 || p.BLM != 15 {
+		t.Errorf("BSH/BLM = %d/%d, want 4/15 (2 KB blocks)", p.BSH, p.BLM)
 	}
-	if p.DSM != 91 {
-		t.Errorf("DSM = %d, want 91", p.DSM)
+	if p.DSM != 45 {
+		t.Errorf("DSM = %d, want 45", p.DSM)
 	}
-	if p.AL0 != 0xC0 {
-		t.Errorf("AL0 = %#x, want 0xC0 (2 dir blocks)", p.AL0)
+	if p.AL0 != 0x80 {
+		t.Errorf("AL0 = %#x, want 0x80 (1 dir block)", p.AL0)
+	}
+	want := []int{1, 3, 5, 7, 9, 2, 4, 6, 8, 10}
+	if len(p.Skew) != len(want) {
+		t.Fatalf("Skew = %v, want %v", p.Skew, want)
+	}
+	for i, v := range want {
+		if p.Skew[i] != v {
+			t.Errorf("Skew[%d] = %d, want %d", i, p.Skew[i], v)
+		}
 	}
 	if p.OFF != 3 {
 		t.Errorf("OFF = %d, want 3", p.OFF)

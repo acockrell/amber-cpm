@@ -22,6 +22,10 @@ type DiskParams struct {
 	PSH        int // physical sector shift (physical sector size = 128 << PSH)
 	PHM        int // physical sector mask
 	BigBlocks  bool // true if DSM > 255 (16-bit block pointers in AL field)
+	// Skew is the BIOS sector translation table mapping logical 128-byte
+	// record offset within a track to physical sector ID (1-based). Length
+	// equals SPT. nil/empty means 1:1 (logical N → physical ID N+1).
+	Skew       []int
 }
 
 // BlockSize returns the allocation block size in bytes.
@@ -291,23 +295,35 @@ func NewFS(img DiskImage, params DiskParams) *FS {
 	return &FS{img: img, params: params}
 }
 
-// ReadRawSector reads a logical 128-byte CP/M record by LSN (logical sector number).
-func (fs *FS) ReadRawSector(lsn int) ([]byte, error) {
+// physAddress translates a logical 128-byte record number to (track, head,
+// physical sector ID, byte offset within sector), applying the BIOS skew
+// table when one is set on the DPB.
+func (fs *FS) physAddress(lsn int) (track, head, sector, offset int) {
 	g := fs.img.Geometry()
-	physPerLog := g.SectorSize / 128 // physical sector holds this many logical records
+	physPerLog := g.SectorSize / 128
 	physLSN := lsn / physPerLog
-	offset := (lsn % physPerLog) * 128
+	offset = (lsn % physPerLog) * 128
 
 	sectorsPerTrack := g.Sectors
-	track := fs.params.OFF + physLSN/sectorsPerTrack
-	head := 0
+	track = fs.params.OFF + physLSN/sectorsPerTrack
 	if g.Heads > 1 {
-		tracksPerHead := g.Tracks
-		head = track / tracksPerHead
-		track = track % tracksPerHead
+		head = track / g.Tracks
+		track = track % g.Tracks
 	}
-	sector := physLSN%sectorsPerTrack + 1 // 1-based
+	secInTrack := physLSN % sectorsPerTrack
+	if skew := fs.params.Skew; len(skew) > 0 {
+		// Skew table is indexed by logical sector within track (in physical
+		// sector-size units), and yields the 1-based physical sector ID.
+		sector = skew[secInTrack%len(skew)]
+	} else {
+		sector = secInTrack + 1
+	}
+	return
+}
 
+// ReadRawSector reads a logical 128-byte CP/M record by LSN (logical sector number).
+func (fs *FS) ReadRawSector(lsn int) ([]byte, error) {
+	track, head, sector, offset := fs.physAddress(lsn)
 	data, err := fs.img.ReadSector(track, head, sector)
 	if err != nil {
 		return nil, err
@@ -379,8 +395,13 @@ func (fs *FS) ListFiles(user int) ([]FileInfo, error) {
 			order = append(order, k)
 		}
 
-		// Accumulate size: each extent adds RC records
-		fi.Records += int(e.RC)
+		// File size = highest logical extent × 128 records + RC of that
+		// extent. Earlier extents are implied full. Summing RC across
+		// all entries undercounts by one full extent per non-last entry.
+		extRecs := e.ExtentNumber()*128 + int(e.RC)
+		if extRecs > fi.Records {
+			fi.Records = extRecs
+		}
 
 		// CP/M 3 timestamps: the 4th entry in each group of 4 holds timestamps
 		// for the 3 preceding entries.

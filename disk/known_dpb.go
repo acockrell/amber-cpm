@@ -15,10 +15,11 @@ func KnownDPB(geom Geometry) (DiskParams, bool) {
 
 var knownDPBs = map[Geometry]DiskParams{
 	// Osborne 1 SSSD — 5.25" FM single-density, 100 KB.
-	// Block size 1 KB, directory = 2 blocks (block 0 + 1).
+	// Block size 2 KB, directory = 1 block (block 0). 2:1 sector skew.
 	{Tracks: 40, Heads: 1, Sectors: 10, SectorSize: 256}: {
-		SPT: 20, BSH: 3, BLM: 7, EXM: 0, DSM: 91, DRM: 63,
-		AL0: 0xC0, AL1: 0, CKS: 16, OFF: 3, PSH: 1, PHM: 1,
+		SPT: 20, BSH: 4, BLM: 15, EXM: 1, DSM: 45, DRM: 63,
+		AL0: 0x80, AL1: 0, CKS: 16, OFF: 3, PSH: 1, PHM: 1,
+		Skew: []int{1, 3, 5, 7, 9, 2, 4, 6, 8, 10},
 	},
 	// Osborne Executive DD — 5.25" MFM, 200 KB.
 	// Block size 1 KB, directory = 2 blocks.

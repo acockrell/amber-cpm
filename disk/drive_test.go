@@ -141,6 +141,36 @@ func TestCountCleanEntriesAttrBitsOnExtension(t *testing.T) {
 	}
 }
 
+func TestPhysAddress_AppliesSkew(t *testing.T) {
+	// Bare image — content irrelevant; we only check the address translation.
+	img := makeOsborne1Image(t, 3)
+	skewed := DiskParams{
+		OFF:  3,
+		Skew: []int{1, 3, 5, 7, 9, 2, 4, 6, 8, 10},
+	}
+	fs := NewFS(img, skewed)
+
+	// Logical record 0 within data area → first half of physical sector ID 1.
+	if _, _, sec, off := fs.physAddress(0); sec != 1 || off != 0 {
+		t.Errorf("lsn 0 → sec=%d off=%d, want 1/0", sec, off)
+	}
+	// Logical record 4 → physLSN 2 → skew[2] = 5.
+	if _, _, sec, _ := fs.physAddress(4); sec != 5 {
+		t.Errorf("lsn 4 → sec=%d, want 5 (skew[2])", sec)
+	}
+	// Logical record 16 → physLSN 8 → skew[8] = 8 (the DBASE.COM block-1 case).
+	if _, _, sec, _ := fs.physAddress(16); sec != 8 {
+		t.Errorf("lsn 16 → sec=%d, want 8 (skew[8])", sec)
+	}
+
+	// No skew = 1-based linear.
+	linear := DiskParams{OFF: 3}
+	fs = NewFS(img, linear)
+	if _, _, sec, _ := fs.physAddress(16); sec != 9 {
+		t.Errorf("no skew, lsn 16 → sec=%d, want 9", sec)
+	}
+}
+
 func TestCountCleanEntriesRejectsHighBitInName(t *testing.T) {
 	e := makeEntry(0, "BADNAME ", "BIN", 0x01)
 	e.Name[2] |= 0x80 // name bytes don't legitimately carry attr bits

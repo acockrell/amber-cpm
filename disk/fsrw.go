@@ -36,19 +36,7 @@ func (fs *FS) WriteDirectoryEntry(idx int, e DirEntry) error {
 
 // WriteRawSector writes 128 bytes back to a logical sector.
 func (fs *FS) WriteRawSector(lsn int, buf []byte, off int, _ []byte) error {
-	g := fs.img.Geometry()
-	physPerLog := g.SectorSize / 128
-	physLSN := lsn / physPerLog
-	physOff := (lsn % physPerLog) * 128
-
-	sectorsPerTrack := g.Sectors
-	track := fs.params.OFF + physLSN/sectorsPerTrack
-	head := 0
-	if g.Heads > 1 {
-		head = track / g.Tracks
-		track = track % g.Tracks
-	}
-	sector := physLSN%sectorsPerTrack + 1
+	track, head, sector, physOff := fs.physAddress(lsn)
 
 	// Read the full physical sector, patch our 128-byte slice, write back
 	data, err := fs.img.ReadSector(track, head, sector)
@@ -170,25 +158,9 @@ func (fs *FS) usedBlocks(skip []DirEntry) map[int]bool {
 
 // readBlockRecord reads one 128-byte record from within a physical block.
 func (fs *FS) readBlockRecord(blkNum, recInBlock int) ([]byte, error) {
-	g := fs.img.Geometry()
-	blockSize := fs.params.BlockSize()
-	physPerLog := g.SectorSize / 128
-
-	// Absolute logical sector number for start of this block
-	blockLSN := blkNum * (blockSize / 128)
+	blockLSN := blkNum * (fs.params.BlockSize() / 128)
 	lsn := blockLSN + recInBlock
-
-	physLSN := lsn / physPerLog
-	physOff := (lsn % physPerLog) * 128
-
-	sectorsPerTrack := g.Sectors
-	track := fs.params.OFF + physLSN/sectorsPerTrack
-	head := 0
-	if g.Heads > 1 {
-		head = track / g.Tracks
-		track = track % g.Tracks
-	}
-	sector := physLSN%sectorsPerTrack + 1
+	track, head, sector, physOff := fs.physAddress(lsn)
 
 	data, err := fs.img.ReadSector(track, head, sector)
 	if err != nil {

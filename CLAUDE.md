@@ -83,6 +83,8 @@ Host filesystem directories can be mounted as CP/M drives via `type = "hostfs"` 
 
 **DPB selection** (`disk/drive.go` `NewDrive`): when `system_tracks = 0` (auto), the geometry is first looked up in `disk/known_dpb.go` — a small table of canonical period DPBs (Osborne 1 SSSD, Osborne Executive DD, …). On hit, the table's DPB is used verbatim; on miss (or if the table's offset yields no readable directory), `DetectSystemTracks` scores offsets 0–4 by `countCleanEntries` and `DeriveParams` derives a DPB from geometry. Add new formats by extending `knownDPBs` rather than tweaking the heuristic.
 
+**Sector skew** lives on `DiskParams.Skew` — the BIOS sector translation table. `FS.physAddress` applies it whenever non-nil; empty means 1:1 linear. Osborne 1 SSSD uses 2:1 skew `{1,3,5,7,9,2,4,6,8,10}`; without it, file reads land on the wrong physical sectors (executable `.COM` content shows as 0xE5 padding).
+
 ### Configuration
 
 TOML files (e.g., `osborne.toml`). The `machine` field selects a built-in hardware profile from `config/machines.go` (memory layout, I/O ports, defaults). Drive entries specify `type`, `path`, `readonly`, `system_tracks`.
