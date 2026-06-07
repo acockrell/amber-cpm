@@ -43,8 +43,21 @@ main.go
   ├── bios/       BIOS dispatch table + disk I/O state machine
   ├── disk/       Disk image formats + CP/M filesystem layer
   ├── ccp/        CP/M shell (DIR, TYPE, RUN, BYE, warm boot)
-  └── ui/         Terminal UI (status bar, operator console, splash)
+  └── ui/         TUI: menu bar, CP/M viewport, separator, status bar,
+                       operator console, file picker, splash (menubar.go,
+                       screen.go, statusbar.go, operator.go, splash.go)
 ```
+
+### Screen layout
+
+```
+row 1        — menu bar  (always visible; Ctrl+\ or Alt+M to activate)
+rows 2..H-2  — CP/M scroll region
+row H-1      — separator line
+row H        — status bar (drive slots + hints)
+```
+
+No external TUI library — CP/M programs write raw ANSI/VT100 escape sequences directly to stdout, which is incompatible with cell-buffer TUI libraries. All chrome is drawn with direct escape sequences.
 
 ### Execution loop
 
@@ -56,9 +69,9 @@ main.go
 
 ### Key interfaces
 
-- **`disk.DiskImage`** (`disk/image.go`) — implemented by IMD, TD0, raw img, and hostfs backends. All disk drivers implement this interface.
-- **`bdos/input.go` InputRouter** — multiplexes stdin so Ctrl+\ triggers the operator console from anywhere in the system.
-- **Operator console** (Ctrl+\) — runtime drive mount/unmount and system reset without stopping the emulator.
+- **`disk.DiskImage`** (`disk/image.go`) — implemented by IMD, TD0, raw img, and hostfs backends.
+- **`bdos/input.go` InputRouter** — two-goroutine design: `stdinReader` (sole stdin reader → `rawCh`) + `dispatcher` (routes bytes, handles ESC+M and Ctrl+\ → `menuCh`). `ReadByte()` fires the registered `menuCallback` synchronously when the menu key is pressed.
+- **`ui/menubar.go` MenuBar** — activated by Ctrl+\ (primary) or Alt+M (iTerm2 users need "Esc+" option key). Arrow keys navigate; Enter selects; Esc cancels. Drive Manager (Drives menu) is the runtime path for mounting/unmounting disks.
 
 ### Disk stack
 
