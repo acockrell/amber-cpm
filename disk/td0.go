@@ -81,7 +81,8 @@ func OpenTD0(path string, readOnly bool) (*td0Image, error) {
 		if len(body) < 10 {
 			return nil, fmt.Errorf("TD0 %q: truncated comment block", path)
 		}
-		commentLen := int(binary.LittleEndian.Uint16(body[6:8]))
+		// Comment header layout: CRC(2) DataLength(2) Year/Mon/Day/H/M/S(6).
+		commentLen := int(binary.LittleEndian.Uint16(body[2:4]))
 		skip := 10 + commentLen
 		if skip > len(body) {
 			return nil, fmt.Errorf("TD0 %q: comment block overflows", path)
@@ -182,27 +183,36 @@ func td0DecodeSector(chunk []byte, sectorSize int) ([]byte, error) {
 		for i := 0; i < count; i++ {
 			out = append(out, pattern...)
 		}
-	case 2: // RLE fragments
-		for len(data) > 0 {
-			if len(data) < 2 {
-				break
-			}
-			fragType := data[0]
-			fragLen := int(data[1])
-			data = data[2:]
-			if fragType == 0 { // raw fragment
-				if len(data) < fragLen {
-					return nil, fmt.Errorf("TD0: RLE raw fragment too short")
-				}
-				out = append(out, data[:fragLen]...)
-				data = data[fragLen:]
-			} else { // repeated 2-byte pattern
+	case 2: // RLE fragments — per Dunfield td0notes.txt section 7.2.3.
+		for len(data) > 0 && len(out) < sectorSize {
+			lengthByte := data[0]
+			if lengthByte == 0 {
+				// Literal block: next byte = length n, then n raw bytes.
 				if len(data) < 2 {
-					return nil, fmt.Errorf("TD0: RLE pattern fragment too short")
+					return nil, fmt.Errorf("TD0: RLE literal header truncated")
 				}
-				pattern := data[:2]
+				n := int(data[1])
 				data = data[2:]
-				for i := 0; i < fragLen; i++ {
+				if len(data) < n {
+					return nil, fmt.Errorf("TD0: RLE literal block truncated")
+				}
+				out = append(out, data[:n]...)
+				data = data[n:]
+			} else {
+				// Pattern block: pattern length = lengthByte*2 bytes,
+				// next byte = repeat count r, then pattern bytes.
+				patLen := int(lengthByte) * 2
+				if len(data) < 2 {
+					return nil, fmt.Errorf("TD0: RLE pattern header truncated")
+				}
+				r := int(data[1])
+				data = data[2:]
+				if len(data) < patLen {
+					return nil, fmt.Errorf("TD0: RLE pattern truncated")
+				}
+				pattern := data[:patLen]
+				data = data[patLen:]
+				for i := 0; i < r; i++ {
 					out = append(out, pattern...)
 				}
 			}
@@ -291,74 +301,9 @@ func (img *td0Image) Geometry() Geometry { return img.geom }
 func (img *td0Image) ReadOnly() bool     { return img.readOnly }
 func (img *td0Image) Close() error       { return nil }
 
-// td0Decompress decompresses a TD0 LZSS-compressed body.
-// Uses the classic LZSS parameters: window=4096, lookahead=60, threshold=2.
+// td0Decompress decompresses a TD0 "advanced compression" body using
+// Okumura's LZHUF (adaptive Huffman + LZSS). The lowercase "td" signature
+// in the header indicates this encoding.
 func td0Decompress(src []byte) ([]byte, error) {
-	const (
-		windowSize  = 4096
-		lookahead   = 60
-		threshold   = 2
-		initFill    = 0x20
-	)
-
-	ring := make([]byte, windowSize)
-	for i := range ring {
-		ring[i] = initFill
-	}
-	rp := windowSize - lookahead
-
-	var out []byte
-	r := bytes.NewReader(src)
-
-	for {
-		ctrl, err := r.ReadByte()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-
-		for bit := 0; bit < 8; bit++ {
-			if ctrl&(1<<uint(bit)) != 0 {
-				// Literal byte
-				b, err := r.ReadByte()
-				if err != nil {
-					if err == io.EOF {
-						goto done
-					}
-					return nil, err
-				}
-				out = append(out, b)
-				ring[rp&(windowSize-1)] = b
-				rp++
-			} else {
-				// Back-reference: 2 bytes
-				lo, err := r.ReadByte()
-				if err != nil {
-					if err == io.EOF {
-						goto done
-					}
-					return nil, err
-				}
-				hi, err := r.ReadByte()
-				if err != nil {
-					if err == io.EOF {
-						goto done
-					}
-					return nil, err
-				}
-				matchPos := int(lo) | (int(hi&0xF0) << 4)
-				matchLen := int(hi&0x0F) + threshold + 1
-				for i := 0; i < matchLen; i++ {
-					b := ring[(matchPos+i)&(windowSize-1)]
-					out = append(out, b)
-					ring[rp&(windowSize-1)] = b
-					rp++
-				}
-			}
-		}
-	}
-done:
-	return out, nil
+	return decompressLZHUF(src, 0)
 }

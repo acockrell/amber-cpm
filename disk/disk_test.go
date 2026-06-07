@@ -124,16 +124,3 @@ func TestDirEntryNoExt(t *testing.T) {
 	}
 }
 
-func TestTD0Decompress(t *testing.T) {
-	// Simple test: compress a literal byte stream (all literal bits set)
-	// Build a stream: ctrl=0xFF (8 literals), then 8 bytes
-	input := []byte{0xFF, 'H', 'e', 'l', 'l', 'o', '!', ' ', 'Z'}
-	out, err := td0Decompress(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []byte{'H', 'e', 'l', 'l', 'o', '!', ' ', 'Z'}
-	if string(out) != string(want) {
-		t.Errorf("decompress = %q, want %q", out, want)
-	}
-}
