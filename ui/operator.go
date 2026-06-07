@@ -76,6 +76,8 @@ func ShowOperator(
 					slots[selected].Empty = false
 					slots[selected].ReadOnly = strings.HasSuffix(strings.ToLower(path), ".imd") ||
 						strings.HasSuffix(strings.ToLower(path), ".td0")
+				} else {
+					showError(screen, input, err.Error())
 				}
 			}
 		case 'k', 'K': // vi-style up
@@ -284,16 +286,23 @@ func drawFilePicker(screen *Screen, files []string, selected int) {
 		maxVisible = len(files)
 	}
 	boxH := maxVisible + 4
-	startRow := (h - boxH) / 2
+	startRow := (h-boxH)/2 + screen.MenuRow
+	if startRow < screen.MenuRow+1 {
+		startRow = screen.MenuRow + 1
+	}
 	startCol := (w - boxW) / 2
 
 	inner := boxW - 2
+	// Name column width: │(1) + sel(1) + sp(1) + name(nameW) + │(1) = boxW → nameW = inner-2
+	const selW = 2 // "▶ " or "  "
+	nameW := inner - selW
+
 	line := func(row int, s string) {
 		screen.WriteAt(startRow+row, startCol, s)
 	}
 
 	line(0, dim+"┌─ Select disk image "+strings.Repeat("─", inner-20)+"┐"+reset)
-	line(1, dim+"│"+reset+fmt.Sprintf(" %-*s", inner-1, "")+dim+"│"+reset)
+	line(1, dim+"│"+reset+strings.Repeat(" ", inner)+dim+"│"+reset)
 
 	start := 0
 	if selected >= maxVisible {
@@ -305,21 +314,76 @@ func drawFilePicker(screen *Screen, files []string, selected int) {
 			line(2+i, dim+"│"+strings.Repeat(" ", inner)+"│"+reset)
 			continue
 		}
-		name := filepath.Base(files[idx])
-		if len(name) > inner-4 {
-			name = name[:inner-5] + "…"
+		nameRunes := []rune(filepath.Base(files[idx]))
+		if len(nameRunes) > nameW {
+			nameRunes = nameRunes[:nameW-1]
+			nameRunes = append(nameRunes, '…')
 		}
-		prefix := "  "
+		name := string(nameRunes)
+
+		sel := "  "
 		style := ""
 		if idx == selected {
-			prefix = "▶ "
+			sel = "▶ "
 			style = bold
 		}
-		line(2+i, dim+"│"+reset+prefix+style+fmt.Sprintf("%-*s", inner-3, name)+reset+dim+"│"+reset)
+		// sel(2) + style + name padded to nameW = inner-2 → total inner
+		line(2+i, dim+"│"+reset+sel+style+runepad(name, nameW)+reset+dim+"│"+reset)
 	}
 
 	line(2+maxVisible, dim+"│"+strings.Repeat(" ", inner)+"│"+reset)
 	line(3+maxVisible, dim+"└"+strings.Repeat("─", inner)+"┘"+reset)
+}
+
+// showError draws a centered error box over the current overlay and waits
+// for any keypress to dismiss.
+func showError(screen *Screen, input <-chan byte, msg string) {
+	if !screen.Active() {
+		return
+	}
+
+	// Clamp message to fit screen
+	msgRunes := []rune(msg)
+	maxMsg := screen.Width - 8
+	if len(msgRunes) > maxMsg {
+		msgRunes = append(msgRunes[:maxMsg-1], '…')
+		msg = string(msgRunes)
+	}
+	msgVis := len([]rune(msg))
+
+	// Box: │ + 2sp + msg + 2sp + │ = msgVis+6
+	boxW := msgVis + 6
+	if boxW < 32 {
+		boxW = 32
+	}
+	if boxW > screen.Width-2 {
+		boxW = screen.Width - 2
+	}
+	inner := boxW - 2
+
+	startCol := (screen.Width - boxW) / 2
+	startRow := screen.CPMRows/2 + screen.MenuRow - 1
+
+	at := func(r int, s string) { screen.WriteAt(startRow+r, startCol, s) }
+
+	// ┌─ Error ──────┐
+	hdr := "─ Error "
+	at(0, dim+"┌"+hdr+strings.Repeat("─", inner-len([]rune(hdr)))+"┐"+reset)
+
+	// │  message  │  (centered)
+	pad := inner - 2 - msgVis
+	lp := pad / 2
+	rp := pad - lp
+	at(1, dim+"│"+reset+strings.Repeat(" ", 1+lp)+yellow+msg+reset+strings.Repeat(" ", 1+rp)+dim+"│"+reset)
+
+	// │  hint  │
+	hint := "Press any key to continue"
+	at(2, dim+"│"+reset+" "+dim+runepad(hint, inner-2)+reset+" "+dim+"│"+reset)
+
+	// └──────────────┘
+	at(3, dim+"└"+strings.Repeat("─", inner)+"┘"+reset)
+
+	<-input
 }
 
 // redrawAfter clears the operator console overlay by restoring the scroll
