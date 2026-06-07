@@ -19,3 +19,4 @@ At the `A>` prompt you'll see CP/M 3 software from the mounted disks.
 
 - iTerm2 users: enable *Preferences → Profiles → Keys → Left Option key → Esc+* to use Alt+M as the menu key. Ctrl+\ works without any configuration.
 - TeleDisk `.td0` images using advanced LZSS compression (lowercase `td` signature) may not open correctly — use ImageDisk `.imd` format where possible.
+- The Z80 core passes all 67 tests of the ZEXALL instruction validation suite. Run `make zexall` to re-verify.
