@@ -101,8 +101,9 @@ func buildSplash(machineName string, slots []DriveSlot) []string {
 	var lines []string
 	lines = append(lines, border)
 	lines = append(lines, boxLine(blank))
-	lines = append(lines, boxLine("     "+bold+cyan+"a  m  b  e  r"+reset))
+	lines = append(lines, boxLine("     "+bold+amber+"A M B E R"+reset))
 	lines = append(lines, boxLine("     "+dim+"CP/M 3.0 Emulator"+reset))
+	lines = append(lines, boxLine("     "+dim+"Z80 core "+z80Version()+reset))
 	lines = append(lines, boxLine(blank))
 	lines = append(lines, boxLine("     "+bold+machineName+reset))
 	lines = append(lines, boxLine(blank))

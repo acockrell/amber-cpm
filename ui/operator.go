@@ -16,6 +16,7 @@ const (
 	cyan   = "\033[36m"
 	green  = "\033[32m"
 	yellow = "\033[33m"
+	amber  = "\033[38;2;255;176;0m" // #ffb000
 )
 
 // DriveSlot describes one drive's status for the UI.
