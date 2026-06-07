@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"strings"
-	"unicode"
 
 	"github.com/acockrell/amber/disk"
 )
@@ -33,15 +32,13 @@ func main() {
 	fmt.Printf("Geometry: %d tracks, %d heads, %d sec/trk, %d bytes/sec  (%d KB)\n",
 		g.Tracks, g.Heads, g.Sectors, g.SectorSize, g.TotalBytes()/1024)
 
-	sysT := detectSysTracks(img)
-	params := disk.DeriveParams(g, sysT)
-	fs := disk.NewFS(img, params)
+	drv := disk.NewDrive(img, 0)
+	params := drv.Params
 
-	fmt.Printf("System tracks: %d  Block: %dKB  DSM: %d\n\n",
-		sysT, params.BlockSize()/1024, params.DSM)
+	fmt.Printf("System tracks: %d  Block: %dKB  DSM: %d  DRM: %d\n\n",
+		params.OFF, params.BlockSize()/1024, params.DSM, params.DRM)
 
 	if extract != "" {
-		drv := disk.NewDrive(img, sysT)
 		data, err := disk.ExtractFile(drv, 0, extract)
 		if err != nil {
 			log.Fatalf("extract %s: %v", extract, err)
@@ -50,7 +47,7 @@ func main() {
 		return
 	}
 
-	files, err := fs.ListFiles(-1)
+	files, err := drv.FS.ListFiles(-1)
 	if err != nil {
 		log.Fatalf("list: %v", err)
 	}
@@ -64,51 +61,6 @@ func main() {
 		}
 		fmt.Printf("  %-12s  %6d bytes%s\n", f.FullName(), f.Size(), attrs)
 	}
-}
-
-func detectSysTracks(img disk.DiskImage) int {
-	for sysT := 0; sysT <= 4; sysT++ {
-		params := disk.DeriveParams(img.Geometry(), sysT)
-		fs := disk.NewFS(img, params)
-		entries, err := fs.ReadDirectory()
-		if err != nil {
-			continue
-		}
-		if countClean(entries) > 0 {
-			return sysT
-		}
-	}
-	return 0
-}
-
-func countClean(entries []disk.DirEntry) int {
-	n := 0
-	for _, e := range entries {
-		if !e.IsActive() {
-			continue
-		}
-		name := e.Filename()
-		clean := true
-		for _, ch := range name {
-			if ch < 0x20 || ch > 0x7E {
-				clean = false
-				break
-			}
-		}
-		if clean && len(strings.TrimSpace(name)) > 0 {
-			n++
-		}
-	}
-	return n
-}
-
-func isPrintableASCII(s string) bool {
-	for _, r := range s {
-		if r > 127 || (!unicode.IsPrint(r) && r != ' ') {
-			return false
-		}
-	}
-	return true
 }
 
 func printHex(label string, data []byte) {

@@ -19,4 +19,5 @@ At the `A>` prompt you'll see CP/M 3 software from the mounted disks.
 
 - iTerm2 users: enable *Preferences → Profiles → Keys → Left Option key → Esc+* to use Alt+M as the menu key. Ctrl+\ works without any configuration.
 - TeleDisk `.td0` images are supported in both normal (`TD`) and advanced (`td`, Okumura LZSS-Huffman) compression modes.
+- Recognised period disk formats (e.g. Osborne 1 SSSD, Osborne Executive DD) use canonical DPBs from `disk/known_dpb.go`; unknown geometries fall back to heuristic detection of the reserved-track count.
 - The Z80 core passes all 67 tests of the ZEXALL instruction validation suite. Run `make zexall` to re-verify.

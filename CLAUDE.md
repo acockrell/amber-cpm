@@ -81,6 +81,8 @@ Config specifies image paths → `disk/` auto-detects format by extension → `D
 
 Host filesystem directories can be mounted as CP/M drives via `type = "hostfs"` in config — no format conversion needed.
 
+**DPB selection** (`disk/drive.go` `NewDrive`): when `system_tracks = 0` (auto), the geometry is first looked up in `disk/known_dpb.go` — a small table of canonical period DPBs (Osborne 1 SSSD, Osborne Executive DD, …). On hit, the table's DPB is used verbatim; on miss (or if the table's offset yields no readable directory), `DetectSystemTracks` scores offsets 0–4 by `countCleanEntries` and `DeriveParams` derives a DPB from geometry. Add new formats by extending `knownDPBs` rather than tweaking the heuristic.
+
 ### Configuration
 
 TOML files (e.g., `osborne.toml`). The `machine` field selects a built-in hardware profile from `config/machines.go` (memory layout, I/O ports, defaults). Drive entries specify `type`, `path`, `readonly`, `system_tracks`.
