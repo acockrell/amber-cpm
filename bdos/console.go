@@ -272,37 +272,44 @@ func rawReadByte() byte {
 	return buf[0]
 }
 
-// Osborne 1 graphics character ROM mapping (codes 0x01–0x1A in ESC g mode).
-// The ROM places block-element glyphs at these positions; the exact layout is
-// inferred from the HELP.COM display and period software.
+// Osborne 1 block-graphics characters (codes 0x00–0x1F in ESC g mode).
+// Glyphs identified from the Osborne 1 Technical Manual §5.5 and the
+// character ROM in reference/os1vid80.rom (128 chars × 10 rows). Each
+// Unicode approximation matches the visible glyph shape; some are
+// approximations because Unicode has no exact equivalent.
 var osborneGraphics = [...]rune{
-	0:    ' ',  // 0x01 – not used in range, but keep index aligned
-	0x01: '·',
-	0x02: '▖', // lower-left quadrant
-	0x03: '▗', // lower-right quadrant
-	0x04: '▘', // upper-left quadrant
-	0x05: '▙',
-	0x06: '▚',
-	0x07: '▛',
-	0x08: '▜',
-	0x09: '▝', // upper-right quadrant
-	0x0A: '▞',
-	0x0B: '▟',
-	0x0C: '▀', // upper half-block
-	0x0D: '▌', // left half-block
-	0x0E: '▐', // right half-block
-	0x0F: '▄', // lower half-block
-	0x10: '█', // full block
-	0x11: '░', // light shade
-	0x12: '▒', // medium shade
-	0x13: '▓', // dark shade
-	0x14: '─', // horizontal line
-	0x15: '│', // vertical line
-	0x16: '┌',
-	0x17: '┐',
-	0x18: '└',
-	0x19: '┘',
-	0x1A: '┼', // cross (NOT clear-screen in graphics mode)
+	0x00: '□', // hollow box outline
+	0x01: '▌', // left half block
+	0x02: '▚', // diagonal: top-right + bottom-left filled
+	0x03: '▟', // top-right + bottom both halves
+	0x04: '▐', // right half block (rightmost column)
+	0x05: '▜', // top + bottom-right filled
+	0x06: '▖', // small lower-left
+	0x07: '▗', // small lower-right
+	0x08: '◣', // lower-left triangle
+	0x09: '┐', // upper-right corner
+	0x0A: '◢', // lower-right triangle
+	0x0B: '│', // vertical line
+	0x0C: '┼', // cross
+	0x0D: '·', // center dot
+	0x0E: '╲', // back-diagonal
+	0x0F: '┬', // T (top horiz + down)
+	0x10: '┤', // right tee
+	0x11: '▙', // top + left-bottom
+	0x12: '▘', // upper-left
+	0x13: '¼', // explicitly "1/4" in the Osborne manual
+	0x14: '◤', // upper-left triangle
+	0x15: '╱', // forward-diagonal
+	0x16: '◥', // upper-right triangle
+	0x17: '▝', // upper-right small
+	0x18: '─', // horizontal line
+	0x19: '◤', // upper-left filled triangle (similar to 0x14)
+	0x1A: '▛', // top + left-bottom + left-mid
+	0x1B: '━', // heavy horizontal mid-line
+	0x1C: '├', // left tee
+	0x1D: '½', // explicitly "1/2" in the Osborne manual
+	0x1E: '┴', // bottom tee
+	0x1F: '┘', // bottom-right corner
 }
 
 // ADM-3A → ANSI output translation state machine.
@@ -369,7 +376,7 @@ func consoleWrite(s string) {
 			default: // normal output
 				if ch == 0x1b {
 					outState = 1
-				} else if outGraphics && ch >= 0x01 && ch <= 0x1a {
+				} else if outGraphics && ch <= 0x1F {
 					fmt.Fprintf(os.Stdout, "%c", osborneGraphics[ch])
 				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home to row 2
 					fmt.Fprint(os.Stdout, "\x1b[2J\x1b[2;1H")
