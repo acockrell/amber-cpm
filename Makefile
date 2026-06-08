@@ -1,16 +1,25 @@
-BINARY  := amber
-GOFLAGS := -trimpath
+BUILD_DIR := build
+BINARY    := $(BUILD_DIR)/amber
+GOFLAGS   := -trimpath
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build test lint fmt vet tidy clean run zexall
+.PHONY: help build build-tools test test-v lint fmt vet tidy clean run zexall
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make \033[36m<target>\033[0m\n\nTargets:\n"} \
 	  /^[a-zA-Z_-]+:.*##/ { printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-build: ## Build the emulator binary
+build: build-amber build-tools ## Build the emulator and all tools
+
+build-amber: ## Build the main emulator binary
 	go build $(GOFLAGS) -o $(BINARY) .
+
+build-tools: ## Build all tools in the cmd directory
+	@for tool in diskinfo extract runtrace; do \
+		echo "Building $$tool..."; \
+		go build $(GOFLAGS) -o $(BUILD_DIR)/$$tool ./cmd/$$tool; \
+	done
 
 test: ## Run all unit tests
 	go test ./...
@@ -31,10 +40,11 @@ tidy: ## Tidy go.mod and go.sum
 	go mod tidy
 
 clean: ## Remove build artifacts
-	rm -f $(BINARY)
+	rm -f $(BUILD_DIR)/*
+	@touch $(BUILD_DIR)/.gitkeep
 
-run: build ## Build and run with default config
+run: build-amber ## Build and run with default config
 	./$(BINARY)
 
-zexall: build ## Run Zexall Z80 validation suite (~10 min)
+zexall: build-amber ## Run Zexall Z80 validation suite (~10 min)
 	./$(BINARY) -run testdata/zexall.com

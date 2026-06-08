@@ -1,7 +1,6 @@
 # Build output
-amber
-diskinfo
-extract
+build/*
+!build/.gitkeep
 
 # Runtime drive contents (user-supplied files)
 drives/*/*
