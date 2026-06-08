@@ -161,9 +161,16 @@ func runCOM(z80 *z80.CPU, mem *memory.Memory, path string) {
 	if err != nil {
 		log.Fatalf("load %s: %v", path, err)
 	}
+	// Clear TPA, load program, zero command tail and FCBs
+	for i := uint16(0); i < 0xFF00; i++ {
+		mem.Write(0x0100+i, 0)
+	}
 	mem.Load(0x0100, data)
+	mem.Write(0x0080, 0) // empty command tail
+	bdos.ResetConsoleOutput()
 	z80.SP = 0xF000
 	z80.PC = 0x0100
+	z80.Halted = false
 	for !z80.Halted {
 		z80.Step()
 	}
