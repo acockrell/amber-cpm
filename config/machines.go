@@ -43,26 +43,38 @@ var machines = map[string]MachineProfile{
 		Terminal:    "adm3a",
 		CPMVersion:  "2.2",
 
-		// Period Osborne 1 CP/M 2.2 system layout:
-		//   BIOS lives at 0xEF00 (ROM origin, mirrored into RAM at boot).
-		//   CCP+BDOS image = 0x1600 bytes laid out by SYSGEN onto reserved
-		//   tracks 0–2 starting at (track 0, sector 2) — sector 1 holds
-		//   the cold-boot loader, which our Go BIOS substitutes for.
-		//   CBASE = 0xEF00 - 0x1600 = 0xD900 (CCP cold entry).
-		//   BDOS entry = CBASE + 0x806 = 0xE106 (target of the JP at 0x0005).
-		BIOSBase: 0xEF00,
+		// Authoritative values from disassembling the Osborne 1.44 BIOS ROM
+		// (reference/Osborne-1/os1-144.rom, cold-boot loader at 0x0271–0x02AA):
+		//   - Probe reads track 0 sector 1, expects "C3 5C xx" (JP cold_entry).
+		//   - CBASE := (xx - 3) << 8. For period system disks xx = 0xCE,
+		//     so CBASE = 0xCB00.
+		//   - 0x1600 bytes (CCP 0x800 + BDOS 0xE00) loaded at CBASE.
+		//   - JP CBASE + 0x1600 = 0xE100 (BIOS BOOT entry — our HLE BIOS
+		//     personality installs the jump table here).
+		//   - BDOS entry = CBASE + 0x806 = 0xD306 (target of the JP we
+		//     write into 0x0005 to replace the integrated-BDOS OUT trap).
+		BIOSBase: 0xE100,
 		SystemImage: SystemImage{
-			Track: 0, Sector: 2, Size: 0x1600,
-			LoadAddr: 0xD900, ColdEntry: 0xD900, BDOSEntry: 0xE106,
+			Track: 0, Sector: 1, Size: 0x1600,
+			LoadAddr: 0xCB00, ColdEntry: 0xE100, BDOSEntry: 0xD306,
 		},
 	},
 	"osborne-1a": {
 		Name:        "Osborne 1A",
 		CPUSpeedMHz: 4.0,
-		Columns:     80, // ScreenPak 80-column adapter
+		Columns:     80, // stock 80-col video (also Osborne 1 + ScreenPak)
 		Rows:        24,
 		Terminal:    "adm3a",
 		CPMVersion:  "2.2",
+
+		// Same 1.44 BIOS, same loader, same canonical CCP+BDOS layout. The
+		// 1A's only meaningful difference is double-density disk support;
+		// the on-disk system image and target RAM addresses are identical.
+		BIOSBase: 0xE100,
+		SystemImage: SystemImage{
+			Track: 0, Sector: 1, Size: 0x1600,
+			LoadAddr: 0xCB00, ColdEntry: 0xE100, BDOSEntry: 0xD306,
+		},
 	},
 	"osborne-executive": {
 		Name:        "Osborne Executive",

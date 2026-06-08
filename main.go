@@ -219,6 +219,18 @@ func bootFromDisk(z80 *z80.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveId
 
 	// Install the CP/M 2.2 BIOS personality at the machine's BIOS base.
 	bios.InitWith(bios.NewCPM22At(profile.BIOSBase), mem, z80, h)
+	// Lay out per-drive DPH/DPB/ALV/CSV so the disk's BDOS can find the
+	// disk geometry it expects.
+	dphs := bios.InstallCPM22DPH(mem, profile.BIOSBase, diskIO.Drives())
+	diskIO.SetDPHs(dphs)
+	// The Osborne cold loader JPs to BIOS BOOT once CCP+BDOS is in RAM.
+	// On real hardware BIOS BOOT inits hardware then JPs to CCP cold
+	// entry. The HLE BIOS has no hardware to init, so make BIOS BOOT
+	// and WBOOT direct JP-to-CBASE — bypassing the OUT trap that would
+	// otherwise fire the integrated CCP's WarmBoot (which halts the CPU
+	// and exits). Other BIOS entries keep their OUT traps.
+	installDirectJP(mem, profile.BIOSBase+0, si.LoadAddr) // BOOT
+	installDirectJP(mem, profile.BIOSBase+3, si.LoadAddr) // WBOOT
 	// Replace the CALL-5 OUT trap with a JP to the on-disk BDOS entry —
 	// from here on CP/M syscalls run on the disk's BDOS, not the Go BDOS.
 	bios.InstallBDOSJump(mem, si.BDOSEntry)
@@ -231,6 +243,16 @@ func bootFromDisk(z80 *z80.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveId
 	for !z80.Halted {
 		z80.Step()
 	}
+}
+
+// installDirectJP writes a 3-byte JP nn at addr in mem. Used by the
+// real-disk boot path to replace BIOS BOOT/WBOOT OUT traps with direct
+// jumps into CCP, so the disk's BDOS can call back into "BIOS" without
+// firing the integrated CCP's halt-on-warmboot handler.
+func installDirectJP(mem *memory.Memory, addr, target uint16) {
+	mem.Write(addr, 0xC3)
+	mem.Write(addr+1, byte(target))
+	mem.Write(addr+2, byte(target>>8))
 }
 
 // loadSystemImage reads a CCP+BDOS image from the drive's reserved area

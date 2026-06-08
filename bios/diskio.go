@@ -21,7 +21,29 @@ type DiskIO struct {
 
 	// Sector translation tables — nil means no translation
 	secTrans [16][]int
+
+	// dphAddr[i] is the Disk Parameter Header address SELDSK returns for
+	// drive i. Zero means "use a non-zero placeholder" (HLE mode where
+	// the integrated Go BDOS doesn't dereference the DPH).
+	dphAddr [16]uint16
 }
+
+// SetDPHs configures the DPH address SELDSK returns for each drive,
+// from the DPH layout installed by InstallCPM22DPH. Used by the
+// real-disk boot path so the disk's BDOS can find the DPB/DIRBUF/etc.
+func (d *DiskIO) SetDPHs(addrs map[int]uint16) {
+	for i := 0; i < 16; i++ {
+		d.dphAddr[i] = 0
+	}
+	for idx, addr := range addrs {
+		if idx >= 0 && idx < 16 {
+			d.dphAddr[idx] = addr
+		}
+	}
+}
+
+// Drives returns the mounted drives by index. Indices with no drive are nil.
+func (d *DiskIO) Drives() [16]*disk.Drive { return d.drives }
 
 // NewDiskIO creates a DiskIO instance.
 func NewDiskIO(mem *memory.Memory) *DiskIO {
@@ -64,10 +86,29 @@ func (d *DiskIO) seldsk(driveIdx, flags int) uint16 {
 		return 0 // 0 = error: drive not available
 	}
 	d.drive = driveIdx
-	// Return non-zero (DPH address placeholder) to indicate success.
-	// Real CP/M 3 expects a Disk Parameter Header address here.
-	// We return a placeholder; our BDOS doesn't use the real DPH.
+	if d.dphAddr[driveIdx] != 0 {
+		return d.dphAddr[driveIdx]
+	}
+	// HLE mode (integrated Go BDOS): the BDOS never dereferences this,
+	// so any non-zero placeholder is fine.
 	return 0x0100
+}
+
+// logicalToPhysical maps a 1-based CP/M logical (128-byte) sector
+// number to a (1-based physical sector, byte offset within that sector)
+// pair, based on the drive's geometry. CP/M BDOS issues SETSEC with
+// logical sector numbers; when the physical sector size is larger than
+// 128 bytes (e.g. 1024 on Osborne 1A DD), several logical sectors fit
+// in one physical sector and the BIOS must translate.
+func logicalToPhysical(drv *disk.Drive, logSec int) (physSec, offset int) {
+	secSize := drv.Image.Geometry().SectorSize
+	if secSize <= 128 {
+		return logSec, 0
+	}
+	recsPerSec := secSize / 128
+	physSec = ((logSec - 1) / recsPerSec) + 1
+	offset = ((logSec - 1) % recsPerSec) * 128
+	return
 }
 
 func (d *DiskIO) read() byte {
@@ -76,16 +117,18 @@ func (d *DiskIO) read() byte {
 		return 1
 	}
 
-	// BIOS sector is 1-based; physical sector from BIOS sector number
-	data, err := drv.Image.ReadSector(d.track, 0, d.sector)
+	physSec, off := logicalToPhysical(drv, d.sector)
+	data, err := drv.Image.ReadSector(d.track, 0, physSec)
 	if err != nil {
-		fmt.Printf("\r\nBIOS READ error track=%d sec=%d: %v\r\n", d.track, d.sector, err)
+		fmt.Printf("\r\nBIOS READ error track=%d log-sec=%d phys-sec=%d: %v\r\n",
+			d.track, d.sector, physSec, err)
 		return 1
 	}
 
-	// Copy to DMA — pad or truncate to 128 bytes (logical sector size)
 	buf := make([]byte, 128)
-	copy(buf, data)
+	if off < len(data) {
+		copy(buf, data[off:])
+	}
 	d.mem.Load(d.dma, buf)
 	return 0
 }
@@ -96,10 +139,26 @@ func (d *DiskIO) write(typ int) byte {
 		return 1
 	}
 
-	buf := make([]byte, drv.Image.Geometry().SectorSize)
-	copy(buf, d.mem.Slice(d.dma, 128))
+	physSec, off := logicalToPhysical(drv, d.sector)
+	secSize := drv.Image.Geometry().SectorSize
 
-	if err := drv.Image.WriteSector(d.track, 0, d.sector, buf); err != nil {
+	// For >128-byte physical sectors we must read-modify-write so we don't
+	// overwrite the other logical sectors that share the same physical sector.
+	var buf []byte
+	if secSize > 128 {
+		existing, rerr := drv.Image.ReadSector(d.track, 0, physSec)
+		if rerr != nil {
+			fmt.Printf("\r\nBIOS WRITE (read-modify) error: %v\r\n", rerr)
+			return 1
+		}
+		buf = make([]byte, secSize)
+		copy(buf, existing)
+	} else {
+		buf = make([]byte, secSize)
+	}
+	copy(buf[off:], d.mem.Slice(d.dma, 128))
+
+	if err := drv.Image.WriteSector(d.track, 0, physSec, buf); err != nil {
 		fmt.Printf("\r\nBIOS WRITE error: %v\r\n", err)
 		return 1
 	}
