@@ -66,22 +66,53 @@ func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *z80.CPU, mem *memory.Memory,
 	return c
 }
 
+// addrAutoCmd is the Osborne 1 CP/M 2.2 default-command buffer.
+// Period programs like AUTOST write a length-prefixed command string here
+// before warm-booting; the CCP picks it up and executes it.
+//   [length:1] [chars:length] [terminator:1]
+// Address derived from the Osborne 1 60K CP/M layout (TPA ends at 0xC9FF,
+// CCP starts at 0xCA00, default-command buffer at +7).
+const addrAutoCmd = uint16(0xCA07)
+
 // Run is the main CCP loop. Returns when stdin is closed or user quits.
 func (c *CCP) Run() {
 	for {
 		c.prompt()
-		line, eof := c.readLine()
+		line, eof := c.readAutoCmd()
+		if line == "" {
+			line, eof = c.readLine()
+		}
 		if eof || c.quit {
 			return
 		}
 		if line == "" {
-					continue
+			continue
 		}
 		c.execute(line)
 		if c.quit {
 			return
 		}
-		}
+	}
+}
+
+// readAutoCmd checks the default-command buffer for a queued command and
+// clears the buffer. Returns the command, or "" if the buffer is empty.
+func (c *CCP) readAutoCmd() (string, bool) {
+	n := c.mem.Read(addrAutoCmd)
+	if n == 0 || n > 126 {
+		return "", false
+	}
+	buf := make([]byte, n)
+	for i := byte(0); i < n; i++ {
+		buf[i] = c.mem.Read(addrAutoCmd + 1 + uint16(i))
+	}
+	// Clear the buffer so the command runs only once
+	c.mem.Write(addrAutoCmd, 0)
+	cmd := strings.TrimSpace(strings.ToUpper(string(buf)))
+	if cmd != "" {
+		fmt.Printf("%s\r\n", cmd)
+	}
+	return cmd, false
 }
 
 // WarmBoot halts the CPU so runProgram() returns, then the CCP restarts.
