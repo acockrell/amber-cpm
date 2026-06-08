@@ -263,14 +263,39 @@ func rawReadByte() byte {
 	return buf[0]
 }
 
+// outEscPending is set when consoleWrite has seen an ESC byte but not yet
+// the following byte that determines the escape sequence type.
+var outEscPending bool
+
 // consoleWrite outputs a character or string to the terminal, handling raw/cooked mode.
 // In raw mode (InputRouter active): CR is passed through, LF → CR+LF.
 // In cooked mode: suppress bare CR (terminal converts LF to CR+LF automatically).
+//
+// Osborne 1 ADM-3A highlight sequences are translated to ANSI equivalents:
+//   ESC )  →  ESC [ 7 m  (reverse video on)
+//   ESC (  →  ESC [ 0 m  (reverse video off)
+// On a VT100 terminal these sequences are "Designate G1/G0 Character Set" and
+// silently consume the following character, corrupting the output.
 func consoleWrite(s string) {
 	if globalInputRouter != nil {
-		// Raw mode: translate LF → CR+LF, pass CR through
 		for i := 0; i < len(s); i++ {
 			ch := s[i]
+			if outEscPending {
+				outEscPending = false
+				switch ch {
+				case ')':
+					fmt.Fprint(os.Stdout, "\x1b[7m") // reverse video on
+				case '(':
+					fmt.Fprint(os.Stdout, "\x1b[0m") // reverse video off
+				default:
+					fmt.Fprintf(os.Stdout, "\x1b%c", ch)
+				}
+				continue
+			}
+			if ch == 0x1b {
+				outEscPending = true
+				continue
+			}
 			if ch == '\n' {
 				fmt.Fprint(os.Stdout, "\r\n")
 			} else {
