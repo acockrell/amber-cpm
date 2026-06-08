@@ -85,8 +85,10 @@ func (c *CCP) Run() {
 }
 
 // WarmBoot halts the CPU so runProgram() returns, then the CCP restarts.
+// Real CP/M always returns to A: user 0 after a warm boot.
 func (c *CCP) WarmBoot() {
 	fmt.Print("\r\n")
+	c.bdos.SetDriveUser(0, 0)
 	c.cpu.Halted = true
 }
 
