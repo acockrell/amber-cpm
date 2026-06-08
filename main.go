@@ -56,6 +56,7 @@ func main() {
 	diskIO := bios.NewDiskIO(mem)
 	b      := bdos.New(cfg.CPMVersion, z80, mem, nil)
 	b.Trace = *trace
+	bdos.SetScreenColumns(cfg.Display.Columns)
 
 	// Mount drives from config
 	for letter, dcfg := range cfg.Drives {

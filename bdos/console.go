@@ -324,10 +324,18 @@ var osborneGraphics = [...]rune{
 //   ESC G              → exit  graphics mode
 //   ESC = row col      → ESC[r+1;c+1H    (cursor position, 0-based raw bytes)
 var (
-	outCursorRow  byte
-	outState      int  // 0=normal 1=ESC 2=ESC= row pending 3=ESC= col pending
-	outGraphics   bool // true while between ESC g … ESC G
+	outCursorRow byte
+	outState     int  // 0=normal 1=ESC 2=ESC= row pending 3=ESC= col pending
+	outGraphics  bool // true while between ESC g … ESC G
+	outCol       int  // virtual cursor column (0-based) for auto-wrap
+	outColumns   int  // configured screen width (0 = no wrap)
 )
+
+// SetScreenColumns sets the virtual screen width used for auto-wrap.
+// Programs writing past the configured edge get an injected CR+LF so the
+// Osborne 1's wrap behavior is preserved on wider host terminals.
+// Pass 0 to disable wrapping.
+func SetScreenColumns(cols int) { outColumns = cols }
 
 // ResetConsoleOutput resets the output translation state machine.
 // Must be called at the start of each program run to prevent state
@@ -336,6 +344,18 @@ func ResetConsoleOutput() {
 	outCursorRow = 0
 	outState = 0
 	outGraphics = false
+	outCol = 0
+}
+
+// emitChar writes a single visible character and tracks column position
+// so we can auto-wrap at the configured screen width.
+func emitChar(s string) {
+	fmt.Fprint(os.Stdout, s)
+	outCol++
+	if outColumns > 0 && outCol >= outColumns {
+		fmt.Fprint(os.Stdout, "\r\n")
+		outCol = 0
+	}
 }
 
 // consoleWrite outputs a character or string to the terminal, handling raw/cooked mode.
@@ -373,19 +393,29 @@ func consoleWrite(s string) {
 			case 3: // waiting for col byte
 				outState = 0
 				fmt.Fprintf(os.Stdout, "\x1b[%d;%dH", int(outCursorRow)+1, int(ch)+1)
+				outCol = int(ch)
 			default: // normal output
 				if ch == 0x1b {
 					outState = 1
 				} else if outGraphics && ch <= 0x1F {
-					fmt.Fprintf(os.Stdout, "%c", osborneGraphics[ch])
+					emitChar(string(osborneGraphics[ch]))
 				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home to row 2
 					fmt.Fprint(os.Stdout, "\x1b[2J\x1b[2;1H")
+					outCol = 0
 				} else if ch == 0x16 { // ^V = Osborne 1 cursor home → row 2 (below amber menubar)
 					fmt.Fprint(os.Stdout, "\x1b[2;1H")
+					outCol = 0
+				} else if ch == '\r' {
+					fmt.Fprint(os.Stdout, "\r")
+					outCol = 0
 				} else if ch == '\n' {
 					fmt.Fprint(os.Stdout, "\r\n")
-				} else {
+					outCol = 0
+				} else if ch < 0x20 {
+					// other control chars pass through without column tracking
 					fmt.Fprintf(os.Stdout, "%c", ch)
+				} else {
+					emitChar(fmt.Sprintf("%c", ch))
 				}
 			}
 		}
