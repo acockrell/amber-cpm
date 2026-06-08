@@ -150,7 +150,7 @@ func (c *CCP) execute(line string) {
 		c.cmdUSER(args)
 	case "EXIT", "QUIT", "BYE":
 		fmt.Print("\r\n")
-		c.quit = true
+		c.Quit()
 	default:
 		c.runCOM(cmd, args)
 	}
@@ -246,8 +246,7 @@ func (c *CCP) ShowOperator() {
 	case ui.OperatorReset:
 		c.cpu.Halted = true
 	case ui.OperatorQuit:
-		c.cpu.Halted = true
-		c.quit = true
+		c.Quit()
 	}
 }
 
