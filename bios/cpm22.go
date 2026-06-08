@@ -1,27 +1,24 @@
 package bios
 
 import (
-	"fmt"
-	"os"
-
 	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
 )
 
-// CPM22 is the CP/M 2.2 BIOS personality skeleton.
+// CPM22 is the CP/M 2.2 BIOS personality.
 //
-// CP/M 2.2 defines a 17-entry jump table at the BIOS base address.
-// The entries match the first 17 of CP/M 3 (BOOT, WBOOT, CONST, CONIN,
-// CONOUT, LIST, PUNCH, READER, HOME, SELDSK, SETTRK, SETSEC, SETDMA,
-// READ, WRITE, LISTST, SECTRAN). No banking, no MOVE, no TIME.
+// CP/M 2.2 defines a 17-entry jump table at the BIOS base address:
+// BOOT, WBOOT, CONST, CONIN, CONOUT, LIST, PUNCH, READER, HOME, SELDSK,
+// SETTRK, SETSEC, SETDMA, READ, WRITE, LISTST, SECTRAN. No banking, no
+// MOVE, no TIME.
 //
-// All handlers in this skeleton are stubs that print "unimplemented"
-// to stderr and return safe defaults. Phase 3.4–3.5 replace them with
-// real implementations routed through the InputRouter and disk.FS.
+// Console and disk groups are routed through the supplied Handlers, so
+// the InputRouter, stdout writer, and DiskIO state machine are shared
+// with the CP/M 3 personality. The BDOS trap remains wired to the
+// integrated Go BDOS until Phase 3.6 disables it for real-disk boot.
 type CPM22 struct{}
 
-// NewCPM22 returns the CP/M 2.2 personality skeleton. Not yet selectable
-// from config — added so Phase 3.4/3.5 have a place to fill in.
+// NewCPM22 returns the CP/M 2.2 personality.
 func NewCPM22() *CPM22 { return &CPM22{} }
 
 func (*CPM22) Name() string      { return "CP/M 2.2" }
@@ -66,23 +63,14 @@ func (p *CPM22) InstallJumpTable(mem *memory.Memory) {
 	}
 }
 
-// Dispatch installs Out/In handlers. Console group (CONST, CONIN,
-// CONOUT) is routed through the supplied Handlers — same wiring as the
-// CP/M 3 personality so the InputRouter and stdout writer don't care
-// which BIOS personality is active. LIST/PUNCH are no-ops; READER
-// returns EOF; LISTST returns ready. Disk group is still stubbed —
-// Phase 3.5 wires those.
+// Dispatch installs Out/In handlers. Console and disk groups are
+// shared with CP/M 3 by routing through the Handlers callbacks. The
+// CP/M 3-only ports (SELMEM, SETBNK, MOVE) are absent from the 2.2
+// dispatch — period 2.2 BIOSes never issue them.
 func (*CPM22) Dispatch(z80 *z80pkg.CPU, h Handlers) {
-	unimpl := func(name string) {
-		fmt.Fprintf(os.Stderr, "bios/cpm22: %s unimplemented\n", name)
-	}
-
 	z80.Out = func(port uint16, val byte) {
 		switch byte(port) {
 		case PortBDOS:
-			// BDOS trap stays wired even in 2.2 mode — the integrated
-			// Go BDOS still services syscalls until Phase 3.6 disables
-			// it in favour of the disk's resident BDOS.
 			if h.BDOS != nil {
 				h.BDOS()
 			}
@@ -98,25 +86,49 @@ func (*CPM22) Dispatch(z80 *z80pkg.CPU, h Handlers) {
 		case PortLIST, PortAUXOUT:
 			// Printer / punch — discard.
 		case PortHOME:
-			unimpl("HOME")
+			if h.HOME != nil {
+				h.HOME()
+			}
 		case PortSELDSK:
-			unimpl("SELDSK")
-			z80.SetHL(0)
+			if h.SELDSK != nil {
+				result := h.SELDSK(int(z80.C), int(z80.E))
+				z80.SetHL(result)
+			} else {
+				z80.SetHL(0)
+			}
 		case PortSETTRK:
-			unimpl("SETTRK")
+			if h.SETTRK != nil {
+				h.SETTRK(int(z80.BC()))
+			}
 		case PortSETSEC:
-			unimpl("SETSEC")
+			if h.SETSEC != nil {
+				h.SETSEC(int(z80.BC()))
+			}
 		case PortSETDMA:
-			unimpl("SETDMA")
+			if h.SETDMA != nil {
+				h.SETDMA(z80.BC())
+			}
 		case PortREAD:
-			unimpl("READ")
-			z80.A, z80.L = 1, 1
+			if h.READ != nil {
+				z80.A = h.READ()
+				z80.L = z80.A
+			} else {
+				z80.A, z80.L = 1, 1
+			}
 		case PortWRITE:
-			unimpl("WRITE")
-			z80.A, z80.L = 1, 1
+			if h.WRITE != nil {
+				z80.A = h.WRITE(int(z80.E))
+				z80.L = z80.A
+			} else {
+				z80.A, z80.L = 1, 1
+			}
 		case PortSECTRAN:
-			unimpl("SECTRAN")
-			z80.SetHL(z80.BC()) // pass through
+			if h.SECTRAN != nil {
+				result := h.SECTRAN(int(z80.BC()), int(z80.DE()))
+				z80.SetHL(uint16(result))
+			} else {
+				z80.SetHL(z80.BC()) // no translation
+			}
 		}
 	}
 
