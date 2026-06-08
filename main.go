@@ -34,9 +34,10 @@ func main() {
 	screen := ui.NewScreen()
 	var menuBar *ui.MenuBar
 
-	// Goroutine-based stdin reader (enables Ctrl+\ anywhere)
+	// Goroutine-based stdin reader (enables Ctrl+\ anywhere).
+	// Active whenever the screen is a real TTY, including -run mode.
 	var router *bdos.InputRouter
-	if screen.Active() && *comFile == "" && *bootDrive == "" {
+	if screen.Active() {
 		r, err := bdos.NewInputRouter()
 		if err != nil {
 			log.Fatalf("input router: %v", err)

@@ -149,12 +149,21 @@ func (b *BDOS) readChar() byte {
 }
 
 // pollChar checks if a character is available without blocking.
+// If a byte is available via the InputRouter it is saved in hasPending so
+// that the next readChar call can return it — the byte must NOT be discarded
+// here, otherwise BIOS CONST consumes the char before BIOS CONIN can read it.
 func (b *BDOS) pollChar() (byte, bool) {
 	if hasPending {
 		return pendingChar, true
 	}
 	if globalInputRouter != nil {
-		return globalInputRouter.PollByte()
+		ch, ok := globalInputRouter.PollByte()
+		if ok {
+			pendingChar = ch
+			hasPending = true
+			return ch, true
+		}
+		return 0, false
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		ch, err := stdinReader.ReadByte()
@@ -363,10 +372,10 @@ func consoleWrite(s string) {
 					outState = 1
 				} else if outGraphics && ch >= 0x01 && ch <= 0x1a {
 					fmt.Fprintf(os.Stdout, "%c", osborneGraphics[ch])
-				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home
-					fmt.Fprint(os.Stdout, "\x1b[2J\x1b[H")
-				} else if ch == 0x16 { // ^V = Osborne 1 cursor home
-					fmt.Fprint(os.Stdout, "\x1b[H")
+				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home to row 2
+					fmt.Fprint(os.Stdout, "\x1b[2J\x1b[2;1H")
+				} else if ch == 0x16 { // ^V = Osborne 1 cursor home → row 2 (below amber menubar)
+					fmt.Fprint(os.Stdout, "\x1b[2;1H")
 				} else if ch == 0x7b { // '{' = Osborne 1 ROM screen-fill/blank
 					fmt.Fprint(os.Stdout, " ")
 				} else if ch == '\n' {
