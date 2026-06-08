@@ -139,7 +139,7 @@ case.
 ### 3.D.1 — 3.6a: Osborne 1A boot-layout investigation
 
 - [ ] **3.6a** Disassemble `reference/Osborne-1/os1-144.rom` (the
-  Osborne 1 BIOS v1.44, 4 KB). Find the cold-boot loader's sector
+  Osborne 1A BIOS v1.44, 4 KB — also used by late-model Osborne 1). Find the cold-boot loader's sector
   read sequence, target RAM addresses for CCP/BDOS, the BIOS jump
   table base, and the sector skew used. Update
   `osborne-1` / `osborne-1a` machine profiles with the authoritative
