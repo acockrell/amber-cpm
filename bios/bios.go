@@ -1,18 +1,23 @@
-// Package bios sets up the CP/M 3 system page, BIOS jump table, and CPU I/O
+// Package bios sets up the CP/M system page, BIOS jump table, and CPU I/O
 // port dispatch.
 //
 // Memory layout installed at boot:
 //
 //	0x0000: OUT (PortWarmBoot), A ; RET  — warm boot trap
 //	0x0005: OUT (PortBDOS), A     ; RET  — BDOS entry trap
-//	0xE000: BIOS jump table (17 entries × 3 bytes each)
+//	0xE000: BIOS jump table (entries × 3 bytes each)
 //
-// Each BIOS entry is: OUT (port), A ; RET
-// The CPU's Out handler dispatches to the registered Go handler.
+// Each BIOS entry is: OUT (port), A ; RET (or IN A,(port) for entries
+// that return a value in A). The CPU's Out/In handler dispatches to the
+// registered Go handler.
+//
+// The jump table layout and the per-port dispatch live on a Personality
+// (see cpm3.go, cpm22.go). A future CP/M 2.2 personality will share the
+// trap installation here but supply its own 17-entry table and dispatcher.
 package bios
 
 import (
-	"github.com/acockrell/amber-z80"
+	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
 )
 
@@ -82,11 +87,28 @@ type Handlers struct {
 	MOVE   func(dst, src uint16, count int)
 }
 
-// Init installs system page traps, BIOS jump table, and CPU I/O handlers.
-func Init(mem *memory.Memory, z80 *z80.CPU, h Handlers) {
+// Personality is a CP/M BIOS variant. Concrete implementations
+// (CP/M 3, CP/M 2.2) provide their own jump table layout and per-port
+// dispatch on top of the shared system-page traps installed by Init.
+type Personality interface {
+	Name() string
+	EntryAddr() uint16
+	InstallJumpTable(mem *memory.Memory)
+	Dispatch(z80 *z80pkg.CPU, h Handlers)
+}
+
+// Init installs system page traps, the personality's BIOS jump table,
+// and CPU I/O handlers. Equivalent to InitWith(NewCPM3(), …) — preserved
+// for callers that don't yet select a personality.
+func Init(mem *memory.Memory, z80 *z80pkg.CPU, h Handlers) {
+	InitWith(NewCPM3(), mem, z80, h)
+}
+
+// InitWith is Init parameterised by personality.
+func InitWith(p Personality, mem *memory.Memory, z80 *z80pkg.CPU, h Handlers) {
 	installTraps(mem)
-	installBIOSTable(mem)
-	installIOHandlers(z80, h)
+	p.InstallJumpTable(mem)
+	p.Dispatch(z80, h)
 }
 
 // installTraps writes the CALL-5 BDOS trap and CALL-0 warm-boot trap.
@@ -107,160 +129,9 @@ func installTraps(mem *memory.Memory) {
 	mem.Write(0x0007, 0xC9)
 }
 
-// installBIOSTable writes the 17-entry BIOS jump table starting at AddrBIOSBase.
-// Each entry is 3 bytes: opcode, port, RET.
-//
-// Entries that return a value in A use IN A,(port) (0xDB) so the In handler
-// result lands in A. Fire-and-forget entries use OUT (port), A (0xD3).
-func installBIOSTable(mem *memory.Memory) {
-	type entry struct {
-		port  byte
-		useIN bool // true = IN A,(port); false = OUT (port), A
-	}
-	entries := []entry{
-		{PortBOOT, false},    // 0  BOOT
-		{PortWBOOT, false},   // 1  WBOOT
-		{PortCONST, true},    // 2  CONST  — returns 0/0xFF in A
-		{PortCONIN, true},    // 3  CONIN  — blocks, returns char in A
-		{PortCONOUT, false},  // 4  CONOUT
-		{PortLIST, false},    // 5  LIST
-		{PortAUXOUT, false},  // 6  PUNCH/AUXOUT
-		{PortAUXIN, true},    // 7  READER/AUXIN — returns 0x1A (EOF) in A
-		{PortHOME, false},    // 8  HOME
-		{PortSELDSK, false},  // 9  SELDSK  — result in HL via Out handler
-		{PortSETTRK, false},  // 10 SETTRK
-		{PortSETSEC, false},  // 11 SETSEC
-		{PortSETDMA, false},  // 12 SETDMA
-		{PortREAD, false},    // 13 READ    — result in A via Out handler
-		{PortWRITE, false},   // 14 WRITE   — result in A via Out handler
-		{PortLISTST, true},   // 15 LISTST  — returns 0xFF (ready) in A
-		{PortSECTRAN, false}, // 16 SECTRAN — result in HL via Out handler
-	}
-	addr := AddrBIOSBase
-	for _, e := range entries {
-		if e.useIN {
-			mem.Write(addr, 0xDB) // IN A,(n)
-		} else {
-			mem.Write(addr, 0xD3) // OUT (n), A
-		}
-		mem.Write(addr+1, e.port)
-		mem.Write(addr+2, 0xC9) // RET
-		addr += 3
-	}
-}
-
 // BIOSEntry returns the address of a BIOS entry point by index (0=BOOT, 1=WBOOT, …).
 func BIOSEntry(idx int) uint16 {
 	return AddrBIOSBase + uint16(idx)*3
-}
-
-// installIOHandlers wires the CPU's Out/In functions to the handler set.
-func installIOHandlers(z80 *z80.CPU, h Handlers) {
-	z80.Out = func(port uint16, val byte) {
-		p := byte(port)
-		switch p {
-		case PortBDOS:
-			if h.BDOS != nil {
-				h.BDOS()
-			}
-		case PortWarmBoot, PortWBOOT:
-			if h.WarmBoot != nil {
-				h.WarmBoot()
-			}
-		case PortBOOT:
-			// Cold boot — treat as warm boot in emulator context
-			if h.WarmBoot != nil {
-				h.WarmBoot()
-			}
-		case PortCONOUT:
-			if h.CONOUT != nil {
-				// CP/M BIOS CONOUT takes the character in register C
-				// (not E like BDOS fn2). MBASIC and other programs that
-				// call BIOS CONOUT directly use C.
-				h.CONOUT(z80.C)
-			}
-		case PortLIST, PortAUXOUT:
-			// Printer / auxiliary output — discard
-		case PortHOME:
-			if h.HOME != nil {
-				h.HOME()
-			}
-		case PortSELDSK:
-			if h.SELDSK != nil {
-				flags := int(z80.E)
-				result := h.SELDSK(int(z80.C), flags)
-				z80.SetHL(result)
-			} else {
-				z80.SetHL(0)
-			}
-		case PortSETTRK:
-			if h.SETTRK != nil {
-				h.SETTRK(int(z80.BC()))
-			}
-		case PortSETSEC:
-			if h.SETSEC != nil {
-				h.SETSEC(int(z80.BC()))
-			}
-		case PortSETDMA:
-			if h.SETDMA != nil {
-				h.SETDMA(z80.BC())
-			}
-		case PortREAD:
-			if h.READ != nil {
-				z80.A = h.READ()
-				z80.L = z80.A
-			} else {
-				z80.A = 1
-				z80.L = 1
-			}
-		case PortWRITE:
-			if h.WRITE != nil {
-				z80.A = h.WRITE(int(z80.E))
-				z80.L = z80.A
-			} else {
-				z80.A = 1
-				z80.L = 1
-			}
-		case PortSECTRAN:
-			if h.SECTRAN != nil {
-				result := h.SECTRAN(int(z80.BC()), int(z80.DE()))
-				z80.SetHL(uint16(result))
-			} else {
-				z80.SetHL(z80.BC()) // no translation
-			}
-		case PortSELMEM:
-			if h.SELMEM != nil {
-				h.SELMEM(int(z80.BC()))
-			}
-		case PortSETBNK:
-			if h.SETBNK != nil {
-				h.SETBNK(int(z80.A))
-			}
-		case PortMOVE:
-			if h.MOVE != nil {
-				h.MOVE(z80.DE(), z80.HL(), int(z80.BC()))
-			}
-		}
-	}
-
-	z80.In = func(port uint16) byte {
-		p := byte(port)
-		switch p {
-		case PortCONST:
-			if h.CONST != nil {
-				return h.CONST()
-			}
-		case PortCONIN:
-			if h.CONIN != nil {
-				return h.CONIN()
-			}
-		case PortAUXIN:
-			return 0x1A // EOF
-		case PortLISTST:
-			return 0xFF // list device ready
-		}
-		return 0xFF
-	}
 }
 
 // SetDriveUser writes the current drive/user byte at 0x0004.
