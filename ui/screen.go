@@ -126,9 +126,9 @@ func (s *Screen) WriteMenuBar(line string) {
 	}
 	s.saveCursor()
 	fmt.Fprintf(os.Stdout, "\033[1;1H")
-	if len(line) > s.Width {
-		line = line[:s.Width]
-	}
+	// Caller is responsible for sizing visible content to Width.
+	// Don't truncate by byte length here — ANSI escape sequences in line
+	// would push the cut into visible text and chop off the right side.
 	fmt.Fprint(os.Stdout, line)
 	fmt.Fprint(os.Stdout, "\033[K")
 	s.restoreCursor()
