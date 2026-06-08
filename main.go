@@ -85,6 +85,7 @@ func main() {
 	if screen.Active() && router != nil {
 		menuBar = ui.NewMenuBar(
 			screen,
+			cfg.CPMVersion,
 			func() { shell.Quit() },
 			shell.ShowOperator,
 		)

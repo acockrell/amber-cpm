@@ -26,13 +26,15 @@ type MenuBar struct {
 	screen     *Screen
 	items      []menuItem
 	input      <-chan byte // set via SetInput before Activate can be called
+	cpmVersion string      // shown right-aligned, e.g. "2.2" or "3.0"
 }
 
 // NewMenuBar constructs the default amber menu bar.
 // exitFn is called when the user selects File > Exit.
 // operatorFn is called when the user selects Drives > Drive Manager.
-func NewMenuBar(screen *Screen, exitFn func(), operatorFn func()) *MenuBar {
-	mb := &MenuBar{screen: screen}
+// cpmVersion is rendered right-justified (e.g. "CP/M 2.2").
+func NewMenuBar(screen *Screen, cpmVersion string, exitFn func(), operatorFn func()) *MenuBar {
+	mb := &MenuBar{screen: screen, cpmVersion: cpmVersion}
 	mb.items = []menuItem{
 		{
 			label: "File",
@@ -78,15 +80,20 @@ func (mb *MenuBar) buildBar(focusIdx int) string {
 		}
 	}
 
-	// Pad to full width
+	// Pad to full width, leaving room for right-justified "CP/M <ver>"
 	visible := 2 + 5 + 2 // "  amber  "
 	for _, item := range mb.items {
 		visible += len(item.label) + 2
 	}
-	pad := mb.screen.Width - visible
+	var versionLabel string
+	if mb.cpmVersion != "" {
+		versionLabel = "CP/M " + mb.cpmVersion + "  "
+	}
+	pad := mb.screen.Width - visible - len(versionLabel)
 	if pad > 0 {
 		b.WriteString(strings.Repeat(" ", pad))
 	}
+	b.WriteString(versionLabel)
 	b.WriteString("\033[0m")
 	return b.String()
 }
