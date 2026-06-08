@@ -66,9 +66,12 @@ func (p *CPM22) InstallJumpTable(mem *memory.Memory) {
 	}
 }
 
-// Dispatch installs unimplemented-stub Out/In handlers. Each call writes
-// a one-line warning to stderr and returns a safe default so a stray
-// invocation doesn't crash the Z80 core. Phase 3.4/3.5 fill these in.
+// Dispatch installs Out/In handlers. Console group (CONST, CONIN,
+// CONOUT) is routed through the supplied Handlers — same wiring as the
+// CP/M 3 personality so the InputRouter and stdout writer don't care
+// which BIOS personality is active. LIST/PUNCH are no-ops; READER
+// returns EOF; LISTST returns ready. Disk group is still stubbed —
+// Phase 3.5 wires those.
 func (*CPM22) Dispatch(z80 *z80pkg.CPU, h Handlers) {
 	unimpl := func(name string) {
 		fmt.Fprintf(os.Stderr, "bios/cpm22: %s unimplemented\n", name)
@@ -84,13 +87,16 @@ func (*CPM22) Dispatch(z80 *z80pkg.CPU, h Handlers) {
 				h.BDOS()
 			}
 		case PortWarmBoot, PortWBOOT, PortBOOT:
-			unimpl("WBOOT")
+			if h.WarmBoot != nil {
+				h.WarmBoot()
+			}
 		case PortCONOUT:
-			unimpl("CONOUT")
-		case PortLIST:
-			unimpl("LIST")
-		case PortAUXOUT:
-			unimpl("PUNCH")
+			if h.CONOUT != nil {
+				// CP/M BIOS CONOUT takes the character in C, not E.
+				h.CONOUT(z80.C)
+			}
+		case PortLIST, PortAUXOUT:
+			// Printer / punch — discard.
 		case PortHOME:
 			unimpl("HOME")
 		case PortSELDSK:
@@ -117,14 +123,17 @@ func (*CPM22) Dispatch(z80 *z80pkg.CPU, h Handlers) {
 	z80.In = func(port uint16) byte {
 		switch byte(port) {
 		case PortCONST:
-			unimpl("CONST")
-			return 0 // no char ready
+			if h.CONST != nil {
+				return h.CONST()
+			}
+			return 0
 		case PortCONIN:
-			unimpl("CONIN")
-			return 0x1A // EOF
+			if h.CONIN != nil {
+				return h.CONIN()
+			}
+			return 0x1A
 		case PortAUXIN:
-			unimpl("READER")
-			return 0x1A // EOF
+			return 0x1A // reader: EOF
 		case PortLISTST:
 			return 0xFF // list device ready
 		}
