@@ -16,13 +16,23 @@ import (
 // the InputRouter, stdout writer, and DiskIO state machine are shared
 // with the CP/M 3 personality. The BDOS trap remains wired to the
 // integrated Go BDOS until Phase 3.6 disables it for real-disk boot.
-type CPM22 struct{}
+type CPM22 struct{ Base uint16 }
 
-// NewCPM22 returns the CP/M 2.2 personality.
-func NewCPM22() *CPM22 { return &CPM22{} }
+// NewCPM22 returns the CP/M 2.2 personality with the package's canonical
+// BIOS base address (AddrBIOSBase = 0xE000).
+func NewCPM22() *CPM22 { return &CPM22{Base: AddrBIOSBase} }
 
-func (*CPM22) Name() string      { return "CP/M 2.2" }
-func (*CPM22) EntryAddr() uint16 { return AddrBIOSBase }
+// NewCPM22At returns a CP/M 2.2 personality whose jump table is
+// installed at the given base. Zero falls back to AddrBIOSBase.
+func NewCPM22At(base uint16) *CPM22 {
+	if base == 0 {
+		base = AddrBIOSBase
+	}
+	return &CPM22{Base: base}
+}
+
+func (*CPM22) Name() string       { return "CP/M 2.2" }
+func (p *CPM22) EntryAddr() uint16 { return p.Base }
 
 // InstallJumpTable writes the 17-entry CP/M 2.2 jump table.
 // Layout is identical to the first 17 entries of CP/M 3 (see cpm3.go).

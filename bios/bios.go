@@ -106,19 +106,21 @@ func Init(mem *memory.Memory, z80 *z80pkg.CPU, h Handlers) {
 
 // InitWith is Init parameterised by personality.
 func InitWith(p Personality, mem *memory.Memory, z80 *z80pkg.CPU, h Handlers) {
-	installTraps(mem)
+	installTraps(mem, p.EntryAddr())
 	p.InstallJumpTable(mem)
 	p.Dispatch(z80, h)
 }
 
 // installTraps writes the CALL-5 BDOS trap and CALL-0 warm-boot trap.
-func installTraps(mem *memory.Memory) {
-	// 0x0000: JP BIOSBase+3 (WBOOT entry)
+// biosBase is the address of the BIOS jump table; the warm-boot JP at
+// 0x0000 lands at biosBase+3 (the WBOOT entry).
+func installTraps(mem *memory.Memory, biosBase uint16) {
+	// 0x0000: JP biosBase+3 (WBOOT entry)
 	// CP/M 2.2 programs find the BIOS by reading the JP target at 0x0001-0x0002,
 	// then subtracting 3. An OUT trap here gives a junk BIOS address.
 	// The WBOOT entry in the BIOS table issues OUT (PortWBOOT) which triggers
 	// the warm-boot handler, so the warm-boot behaviour is preserved.
-	wboot := AddrBIOSBase + 3
+	wboot := biosBase + 3
 	mem.Write(0x0000, 0xC3)           // JP nn
 	mem.Write(0x0001, byte(wboot))    // lo
 	mem.Write(0x0002, byte(wboot>>8)) // hi
@@ -127,6 +129,17 @@ func installTraps(mem *memory.Memory) {
 	mem.Write(0x0005, 0xD3)
 	mem.Write(0x0006, PortBDOS)
 	mem.Write(0x0007, 0xC9)
+}
+
+// InstallBDOSJump replaces the CALL-5 OUT trap at 0x0005 with a JP to
+// the disk-resident BDOS entry. Used by the real-disk boot path: once
+// CCP+BDOS is loaded from disk, CP/M syscalls go to the on-disk BDOS,
+// not the integrated Go BDOS. BIOS calls continue to trap via the
+// jump table installed by InitWith.
+func InstallBDOSJump(mem *memory.Memory, bdosEntry uint16) {
+	mem.Write(0x0005, 0xC3) // JP nn
+	mem.Write(0x0006, byte(bdosEntry))
+	mem.Write(0x0007, byte(bdosEntry>>8))
 }
 
 // BIOSEntry returns the address of a BIOS entry point by index (0=BOOT, 1=WBOOT, …).

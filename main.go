@@ -116,7 +116,9 @@ func main() {
 	h.CONST    = func() byte { return b.ConsoleStatus() }
 	h.CONIN    = func() byte { return b.ConsoleIn() }
 	h.CONOUT   = func(ch byte) { b.ConsoleOut(ch) }
-	bios.Init(mem, z80, h)
+	// HLE BIOS install is deferred to per-mode dispatch below — the real-disk
+	// boot path installs its own (CP/M 2.2) personality at the machine's
+	// BIOS base and overwrites the CALL-5 trap.
 
 	// On exit: restore terminal
 	cleanup := func() {
@@ -143,18 +145,21 @@ func main() {
 		if screen.Active() {
 			screen.Clear()
 		}
-		fmt.Fprintf(os.Stderr, "amber CP/M 3 — %s\n", cfg.Machine)
+		fmt.Fprintf(os.Stderr, "amber CP/M %s — %s\n", cfg.CPMVersion, cfg.Machine)
+		bios.Init(mem, z80, h)
 		runCOM(z80, mem, *comFile)
 
 	case *bootDrive != "":
-		fmt.Fprintf(os.Stderr, "amber CP/M 3 — %s\n", cfg.Machine)
+		fmt.Fprintf(os.Stderr, "amber CP/M %s — %s (booting from %s:)\n",
+			cfg.CPMVersion, cfg.Machine, *bootDrive)
 		idx := driveIndex(*bootDrive)
 		if idx < 0 {
 			log.Fatalf("invalid boot drive %q", *bootDrive)
 		}
-		bootFromDisk(z80, mem, diskIO, idx)
+		bootFromDisk(z80, mem, diskIO, idx, cfg, h)
 
 	default:
+		bios.Init(mem, z80, h)
 		shell.Run()
 	}
 }
@@ -179,18 +184,94 @@ func runCOM(z80 *z80.CPU, mem *memory.Memory, path string) {
 	}
 }
 
-func bootFromDisk(z80 *z80.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveIdx int) {
-	data, err := diskIO.ReadBootTrack(driveIdx)
+// bootFromDisk boots from a period system disk on the given drive. It
+// loads the on-disk CCP+BDOS image into RAM at the machine's canonical
+// CBASE, installs the CP/M 2.2 BIOS jump table at the machine's BIOS
+// base, replaces the integrated-BDOS CALL-5 OUT trap with a JP to the
+// disk-resident BDOS entry, and jumps to the CCP cold start. From that
+// point on the disk's BDOS services syscalls natively; only BIOS calls
+// trap into Go.
+//
+// Only CP/M 2.2 machines with a populated MachineProfile.SystemImage
+// are supported. Phase 3.6 of PLAN.md.
+func bootFromDisk(z80 *z80.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveIdx int, cfg *config.Config, h bios.Handlers) {
+	if cfg.CPMVersion != "2.2" {
+		log.Fatalf("boot: -boot requires cpm_version=\"2.2\" (got %q)", cfg.CPMVersion)
+	}
+	profile, ok := config.GetMachine(cfg.Machine)
+	if !ok {
+		log.Fatalf("boot: unknown machine %q", cfg.Machine)
+	}
+	si := profile.SystemImage
+	if si.Size == 0 {
+		log.Fatalf("boot: machine %q has no SystemImage layout (system disk boot not yet wired)", cfg.Machine)
+	}
+	drv := diskIO.Drive(driveIdx)
+	if drv == nil {
+		log.Fatalf("boot: drive %c not mounted", 'A'+driveIdx)
+	}
+
+	image, err := loadSystemImage(drv, si)
 	if err != nil {
 		log.Fatalf("boot: %v", err)
 	}
-	mem.Load(0x0100, data)
+	mem.Load(si.LoadAddr, image)
+
+	// Install the CP/M 2.2 BIOS personality at the machine's BIOS base.
+	bios.InitWith(bios.NewCPM22At(profile.BIOSBase), mem, z80, h)
+	// Replace the CALL-5 OUT trap with a JP to the on-disk BDOS entry —
+	// from here on CP/M syscalls run on the disk's BDOS, not the Go BDOS.
+	bios.InstallBDOSJump(mem, si.BDOSEntry)
+	// Initial drive/user byte.
+	bios.SetDriveUser(mem, driveIdx, 0)
+
 	z80.SP = 0xF000
-	z80.PC = 0x0100
-	fmt.Fprintf(os.Stderr, "Booting from drive %c... (--boot is a stub, not functional)\n", 'A'+driveIdx)
+	z80.PC = si.ColdEntry
+	z80.Halted = false
 	for !z80.Halted {
 		z80.Step()
 	}
+}
+
+// loadSystemImage reads a CCP+BDOS image from the drive's reserved area
+// starting at (si.Track, si.Sector) — logical sectors — and applies the
+// drive's BIOS sector skew so the bytes come back in the order SYSGEN
+// originally wrote them. Returns si.Size bytes (or fewer if the disk
+// ends first).
+func loadSystemImage(drv *disk.Drive, si config.SystemImage) ([]byte, error) {
+	geom := drv.Image.Geometry()
+	spt := geom.Sectors
+	if spt <= 0 {
+		return nil, fmt.Errorf("loadSystemImage: drive reports 0 sectors/track")
+	}
+	secSize := geom.SectorSize
+	nSectors := (si.Size + secSize - 1) / secSize
+
+	out := make([]byte, 0, nSectors*secSize)
+	for i := 0; i < nSectors; i++ {
+		// Walk the disk in logical-sector order starting at (si.Track, si.Sector).
+		absLog := (si.Sector - 1) + i        // 0-based logical index from start of track
+		relLog := absLog % spt               // logical position within current track
+		track := si.Track + absLog/spt
+
+		// Translate logical → physical via the drive's BIOS skew table.
+		var physSec int
+		if len(drv.Params.Skew) == spt {
+			physSec = drv.Params.Skew[relLog]
+		} else {
+			physSec = relLog + 1 // 1-based, no skew
+		}
+
+		data, err := drv.Image.ReadSector(track, 0, physSec)
+		if err != nil {
+			return nil, fmt.Errorf("loadSystemImage: track %d phys-sec %d: %w", track, physSec, err)
+		}
+		out = append(out, data...)
+	}
+	if len(out) > si.Size {
+		out = out[:si.Size]
+	}
+	return out, nil
 }
 
 func openImage(dcfg config.DriveConfig) (disk.DiskImage, error) {

@@ -8,13 +8,23 @@ import (
 // CPM3 is the CP/M 3 BIOS personality: 17-entry jump table at
 // AddrBIOSBase (CP/M 3 entries 17+ are not yet exposed; SELMEM/SETBNK
 // are still served via direct port handlers below).
-type CPM3 struct{}
+type CPM3 struct{ Base uint16 }
 
-// NewCPM3 returns the default CP/M 3 personality.
-func NewCPM3() *CPM3 { return &CPM3{} }
+// NewCPM3 returns the default CP/M 3 personality with the package's
+// canonical BIOS base address (AddrBIOSBase = 0xE000).
+func NewCPM3() *CPM3 { return &CPM3{Base: AddrBIOSBase} }
 
-func (*CPM3) Name() string        { return "CP/M 3" }
-func (*CPM3) EntryAddr() uint16   { return AddrBIOSBase }
+// NewCPM3At returns a CP/M 3 personality whose jump table is installed
+// at the given base. Zero falls back to AddrBIOSBase.
+func NewCPM3At(base uint16) *CPM3 {
+	if base == 0 {
+		base = AddrBIOSBase
+	}
+	return &CPM3{Base: base}
+}
+
+func (*CPM3) Name() string      { return "CP/M 3" }
+func (p *CPM3) EntryAddr() uint16 { return p.Base }
 
 // InstallJumpTable writes the 17-entry BIOS jump table starting at EntryAddr.
 // Each entry is 3 bytes: opcode, port, RET.
