@@ -25,6 +25,6 @@ At the `A>` prompt you'll see CP/M 3 software from the mounted disks.
 
 ## Known limitations
 
-- **Osborne 1 block-graphics chars (0x00–0x1F)** render as Unicode approximations of the ROM glyphs (`bdos/console.go:osborneGraphics`). The original 8×10 pixel cells tile seamlessly on real hardware to form lines, boxes, and diagonals; Unicode block elements in a modern terminal have a different aspect ratio and don't always line up cleanly between cells. The exact ROM bitmaps are available in `reference/os1vid80.rom` — a pixel-accurate render would require a graphical window rather than a text terminal.
+- **Osborne 1 block-graphics chars (0x00–0x1F)** render as Unicode approximations of the ROM glyphs (`bdos/console.go:osborneGraphics`). The original 8×10 pixel cells tile seamlessly on real hardware to form lines, boxes, and diagonals; Unicode block elements in a modern terminal have a different aspect ratio and don't always line up cleanly between cells. The exact ROM bitmaps are available in `reference/Osborne-1/os1vid80.rom` — a pixel-accurate render would require a graphical window rather than a text terminal.
 - **AUTOST chain via 0xCA07**: works for the Osborne 1 60K memory layout. Programs that target a different CCP base will need their own buffer address.
 - **Memory-mapped Osborne video at 0xF000–0xFFFF**: writes to that region are normal RAM in amber, not displayed. Programs that bypass BIOS CONOUT and write directly to video memory will be invisible.

@@ -274,7 +274,7 @@ func rawReadByte() byte {
 
 // Osborne 1 block-graphics characters (codes 0x00–0x1F in ESC g mode).
 // Glyphs identified from the Osborne 1 Technical Manual §5.5 and the
-// character ROM in reference/os1vid80.rom (128 chars × 10 rows).
+// character ROM in reference/Osborne-1/os1vid80.rom (128 chars × 10 rows).
 //
 // TODO: these are best-effort Unicode approximations of 8×10 pixel
 // ROM glyphs. Several don't tile seamlessly with neighbours the way
