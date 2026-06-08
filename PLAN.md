@@ -149,7 +149,7 @@ and runs DIR/STAT/PIP/etc. CP/M 3 path unchanged.
 ## Out of scope
 
 - Banked-memory CP/M 3 on Osborne 1A. The machine doesn't have banked
-  RAM.
+  RAM. (Executive banking is now Phase 5.)
 - Emulating Osborne 1 hardware port-level I/O (6821 PIA, modem,
   keyboard scanner). The Go-backed BIOS substitution in Phase 3
   sidesteps this.
@@ -167,4 +167,83 @@ Goal: Allow amber to act as a native CP/M 2.2 environment via High-Level Emulati
 - [ ] **4.4** Enforce memory constraints: in 2.2 mode, disable bank-switching BIOS calls (`SELMEM`, `SETBNK`) and ensure the BDOS pointer at `0x0006` reflects a non-banked 64KB map.
 - [ ] **4.5** Call Filtering: Ensure extended CP/M 3.0 functions (Fn 44+) return a standard error (`0xFF` in `A`) or a safe no-op when the personality is set to 2.2.
 - [ ] **4.6** Verification: Boot with an Osborne 1A profile and confirm that `STAT.COM` (2.2 version) and other legacy utilities correctly identify the OS.
+
+---
+
+## Phase 5 — Banked memory on Osborne Executive
+
+Goal: actually wire `memory/banks.go` and the BIOS `SELMEM`/`SETBNK`
+port handlers so the Executive's CP/M 3 personality is no longer
+silently unbanked. Today `Banks` exists, the BIOS exposes ports 0x13
+and 0x14, but `main.go` never instantiates banks — every profile runs
+against a single 64 KB linear `memory.Memory`. Most CP/M 3 apps don't
+care (BDOS is High-Level Emulated in Go) but anything that actually
+calls SELMEM/SETBNK, uses BDOS fn 50 with cross-bank args, or assumes
+a banked OS image silently degrades.
+
+Split into a contained "cheap" layer (5.A) and a "full" layer (5.B)
+that's only worth doing once Phase 3 boots a real period system disk.
+
+### 5.A — Wire banks behind the existing Memory (HLE BDOS stays in Go)
+
+- [ ] **5.1** Decide the type shape: either grow `memory.Memory` to
+  embed `Banks` (active=0 by default) or introduce a `MemoryBus`
+  interface implemented by both. Goal: every existing call site
+  (`bdos.New`, `bios.Init`, `runCOM`, `bootFromDisk`, `ccp`) keeps
+  compiling. Document the choice in a one-line comment in
+  `memory/memory.go`.
+- [ ] **5.2** Plumb the bus through to the amber-z80 Read/Write
+  callbacks so a bank switch redirects CPU memory access atomically.
+  Add a unit test that flips active bank mid-instruction and confirms
+  the next fetch reads the new bank.
+- [ ] **5.3** Gate bank wiring on `MachineProfile.Banked` (new bool,
+  default false; true for `osborne-executive`). Non-banked profiles
+  keep today's flat layout — no behavior change for Osborne 1, 1A,
+  Kaypro, TRS-80, generic.
+- [ ] **5.4** Hook BIOS `SELMEM`/`SETBNK` handlers in `main.go` to
+  `Banks.Select`. Today both fields are `nil` in `bios.Handlers`.
+- [ ] **5.5** Call `Banks.SyncCommon` after `installTraps` and
+  `installBIOSTable` so the page-0 JP/OUT-trap exists in every bank.
+  Unit test: trap at 0x0005 reachable from bank 1.
+- [ ] **5.6** BDOS fn 50 (move with bank args): honour the
+  source/destination bank fields instead of treating both as the
+  active bank. Unit test cross-bank copy.
+- [ ] **5.7** Sector DMA: snapshot the bank that was active when the
+  read was issued; write the sector into that bank even if the app
+  banks while waiting. Unit test by switching banks between
+  `setDMA` and the BIOS READ completion.
+
+Phase 5.A exit: Executive boots its HLE CP/M 3 with banks live but
+unused by most apps; a synthetic test program that calls SELMEM and
+peeks the other bank sees the expected contents; existing test suite
+green; non-Executive profiles bit-identical.
+
+### 5.B — Boot the disk's real banked BDOS (couples to Phase 3)
+
+Only worth landing once Phase 3 can load CCP+BDOS from a real
+Executive CP/M 3.1 system disk.
+
+- [ ] **5.8** Disk loader places the on-disk BDOS image in bank 1 at
+  its canonical OS RSX address (derived from the disk's reserved
+  tracks + the Executive BIOS layout).
+- [ ] **5.9** Disable the integrated-BDOS OUT-trap at 0x0005 when
+  booting a real system disk (or only trap when active bank == 0 and
+  a runtime flag says HLE is on). The disk's BDOS runs natively; only
+  BIOS calls trap to Go.
+- [ ] **5.10** SELMEM/SETBNK become true bank switches that also
+  coherently move interrupt frames and DMA targets — verify against a
+  period Executive `.imd` that exercises banking.
+- [ ] **5.11** Splash + operator console show "Banked" once active.
+
+Phase 5.B exit: `./amber -boot A: -config osborne-executive.toml`
+with a real CP/M 3.1 system disk runs the period banked BDOS and
+period utilities (`SHOW`, `RMAC`, etc.) report the banked memory
+correctly.
+
+### Out of scope for Phase 5
+
+- Banked CP/M 3 on Osborne 1 / Osborne 1A / Kaypro / TRS-80. None of
+  these machines had banked RAM in their stock configuration.
+- Multi-bank common areas larger than page 0. Executive's layout is
+  single-page-common; revisit only if a target machine needs more.
 
