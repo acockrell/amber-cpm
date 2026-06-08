@@ -15,9 +15,10 @@ import (
 
 // BDOS holds all state for the CP/M 3 operating system layer.
 type BDOS struct {
-	cpu    *z80.CPU
-	mem    *memory.Memory
-	drives [16]*disk.Drive // A–P; nil = not mounted
+	Version string // "2.2" or "3.0"
+	cpu     *z80.CPU
+	mem     *memory.Memory
+	drives  [16]*disk.Drive // A–P; nil = not mounted
 
 	drive int    // current drive (0=A)
 	user  int    // current user area (0–15)
@@ -40,8 +41,12 @@ type BDOS struct {
 type Drive = disk.Drive
 
 // New creates a BDOS instance. warmBoot is invoked on system reset / CALL 0.
-func New(z80 *z80.CPU, mem *memory.Memory, warmBoot func()) *BDOS {
+func New(version string, z80 *z80.CPU, mem *memory.Memory, warmBoot func()) *BDOS {
+	if version == "" {
+		version = "3.0"
+	}
 	b := &BDOS{
+		Version:   version,
 		cpu:       z80,
 		mem:       mem,
 		dma:       bios.AddrDMA,

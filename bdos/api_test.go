@@ -1,6 +1,34 @@
 package bdos
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/acockrell/amber-z80"
+	"github.com/acockrell/amber-cpm/memory"
+)
+
+func TestReturnVersion(t *testing.T) {
+	mem := memory.New()
+	cpu := z80.New(mem)
+
+	cases := []struct {
+		version string
+		want    uint16
+	}{
+		{"2.2", 0x0022},
+		{"3.0", 0x0031},
+		{"", 0x0031}, // default
+	}
+
+	for _, c := range cases {
+		b := New(c.version, cpu, mem, nil)
+		b.fnReturnVersion()
+		got := cpu.HL()
+		if got != c.want {
+			t.Errorf("fnReturnVersion for %q = %04X, want %04X", c.version, got, c.want)
+		}
+	}
+}
 
 func TestMatchWild(t *testing.T) {
 	// matchWild is called with the base or ext part separately (never "*.COM" as one string).

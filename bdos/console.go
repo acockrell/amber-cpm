@@ -115,11 +115,17 @@ func (b *BDOS) fnGetConsoleStatus() {
 	}
 }
 
-// fn12: Return Version Number — CP/M 3.1.
+// fn12: Return Version Number.
 func (b *BDOS) fnReturnVersion() {
-	b.cpu.SetHL(0x0031)
-	b.cpu.A = 0x31
-	b.cpu.L = 0x31
+	if b.Version == "2.2" {
+		b.cpu.SetHL(0x0022)
+		b.cpu.A = 0x22
+		b.cpu.L = 0x22
+	} else {
+		b.cpu.SetHL(0x0031) // CP/M 3.1
+		b.cpu.A = 0x31
+		b.cpu.L = 0x31
+	}
 }
 
 // ----- terminal helpers -----

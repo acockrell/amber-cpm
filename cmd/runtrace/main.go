@@ -38,7 +38,7 @@ func main() {
 	z80  := z80.New(mem)
 	z80.Reset()
 
-	b := bdos.New(z80, mem, func() { z80.Halted = true })
+	b := bdos.New("", z80, mem, func() { z80.Halted = true })
 	b.Mount(0, drv)
 	b.Trace = true
 

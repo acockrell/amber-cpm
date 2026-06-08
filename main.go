@@ -53,7 +53,7 @@ func main() {
 	z80.Reset()
 
 	diskIO := bios.NewDiskIO(mem)
-	b      := bdos.New(z80, mem, nil)
+	b      := bdos.New(cfg.CPMVersion, z80, mem, nil)
 	b.Trace = *trace
 
 	// Mount drives from config

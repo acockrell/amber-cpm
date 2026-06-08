@@ -33,10 +33,11 @@ type DisplayConfig struct {
 }
 
 type Config struct {
-	Machine string                 `toml:"machine"`
-	CPU     CPUConfig              `toml:"cpu"`
-	Display DisplayConfig          `toml:"display"`
-	Drives  map[string]DriveConfig `toml:"drives"`
+	Machine    string                 `toml:"machine"`
+	CPMVersion string                 `toml:"cpm_version"` // "2.2" or "3.0"
+	CPU        CPUConfig              `toml:"cpu"`
+	Display    DisplayConfig          `toml:"display"`
+	Drives     map[string]DriveConfig `toml:"drives"`
 }
 
 // Load reads the config file at path, applies machine profile defaults,
@@ -68,6 +69,9 @@ func Load(path string) (*Config, error) {
 	}
 
 	// Fill zero/empty fields from profile
+	if cfg.CPMVersion == "" {
+		cfg.CPMVersion = profile.CPMVersion
+	}
 	if cfg.CPU.SpeedMHz == 0 {
 		cfg.CPU.SpeedMHz = profile.CPUSpeedMHz
 	}
