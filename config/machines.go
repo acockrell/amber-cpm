@@ -19,6 +19,14 @@ var machines = map[string]MachineProfile{
 		Terminal:    "adm3a",
 		CPMVersion:  "2.2",
 	},
+	"osborne-1a": {
+		Name:        "Osborne 1A",
+		CPUSpeedMHz: 4.0,
+		Columns:     80, // ScreenPak 80-column adapter
+		Rows:        24,
+		Terminal:    "adm3a",
+		CPMVersion:  "2.2",
+	},
 	"osborne-executive": {
 		Name:        "Osborne Executive",
 		CPUSpeedMHz: 4.0,

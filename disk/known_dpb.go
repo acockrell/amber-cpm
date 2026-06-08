@@ -21,8 +21,8 @@ var knownDPBs = map[Geometry]DiskParams{
 		AL0: 0x80, AL1: 0, CKS: 16, OFF: 3, PSH: 1, PHM: 1,
 		Skew: []int{1, 3, 5, 7, 9, 2, 4, 6, 8, 10},
 	},
-	// Osborne Executive DD — 5.25" MFM, 200 KB.
-	// Block size 1 KB, directory = 2 blocks.
+	// Osborne 1A DD / Osborne Executive DD — 5.25" MFM, 200 KB.
+	// Both machines share this geometry. Block size 1 KB, directory = 2 blocks.
 	{Tracks: 40, Heads: 1, Sectors: 5, SectorSize: 1024}: {
 		SPT: 40, BSH: 3, BLM: 7, EXM: 0, DSM: 184, DRM: 63,
 		AL0: 0xC0, AL1: 0, CKS: 16, OFF: 3, PSH: 3, PHM: 7,
