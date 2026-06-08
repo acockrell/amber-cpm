@@ -274,9 +274,14 @@ func rawReadByte() byte {
 
 // Osborne 1 block-graphics characters (codes 0x00–0x1F in ESC g mode).
 // Glyphs identified from the Osborne 1 Technical Manual §5.5 and the
-// character ROM in reference/os1vid80.rom (128 chars × 10 rows). Each
-// Unicode approximation matches the visible glyph shape; some are
-// approximations because Unicode has no exact equivalent.
+// character ROM in reference/os1vid80.rom (128 chars × 10 rows).
+//
+// TODO: these are best-effort Unicode approximations of 8×10 pixel
+// ROM glyphs. Several don't tile seamlessly with neighbours the way
+// the real hardware does (modern terminal cells have a different aspect
+// ratio than the Osborne 1's 8×10 char box). For pixel-accurate banners
+// we'd need a graphical render mode that draws the ROM bitmap directly
+// instead of mapping to Unicode. See README "Known limitations".
 var osborneGraphics = [...]rune{
 	0x00: '□', // hollow box outline
 	0x01: '▌', // left half block
