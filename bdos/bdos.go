@@ -107,6 +107,16 @@ func (b *BDOS) Dispatch() {
 
 	b.cpu.A = 0
 
+	// CP/M 2.2 does not define functions ≥ 40. Reject them with the standard
+	// "not implemented" sentinel so period 2.2 software doesn't hang on them.
+	if b.Version == "2.2" && fn >= 40 {
+		fmt.Fprintf(os.Stderr, "BDOS: fn %d not available in CP/M 2.2 mode\n", fn)
+		b.cpu.A = 0xFF
+		b.cpu.L = 0xFF
+		b.cpu.SetHL(0xFFFF)
+		return
+	}
+
 	switch fn {
 	// Console I/O
 	case 0:

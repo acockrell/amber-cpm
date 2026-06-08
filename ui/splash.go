@@ -12,7 +12,7 @@ import (
 // ShowSplash displays the amber power-on screen.
 // Auto-dismisses after 2 seconds or immediately on any keypress.
 // input is the raw byte channel from the InputRouter.
-func ShowSplash(screen *Screen, machineName string, slots []DriveSlot, input <-chan byte) {
+func ShowSplash(screen *Screen, machineName string, cpmVersion string, slots []DriveSlot, input <-chan byte) {
 	if !screen.Active() {
 		return
 	}
@@ -25,7 +25,7 @@ func ShowSplash(screen *Screen, machineName string, slots []DriveSlot, input <-c
 	h := screen.CPMRows
 
 	// Build splash content
-	lines := buildSplash(machineName, slots)
+	lines := buildSplash(machineName, cpmVersion, slots)
 
 	// Center vertically
 	topPad := (h - len(lines)) / 2
@@ -84,7 +84,7 @@ func padVisible(s string, n int) string {
 	return s + strings.Repeat(" ", n-v)
 }
 
-func buildSplash(machineName string, slots []DriveSlot) []string {
+func buildSplash(machineName string, cpmVersion string, slots []DriveSlot) []string {
 	blank := strings.Repeat(" ", splashInner)
 
 	// Truncate machine name if it would overflow the box
@@ -102,7 +102,7 @@ func buildSplash(machineName string, slots []DriveSlot) []string {
 	lines = append(lines, border)
 	lines = append(lines, boxLine(blank))
 	lines = append(lines, boxLine("     "+bold+amber+"A M B E R"+reset))
-	lines = append(lines, boxLine("     "+dim+"CP/M 3.0 Emulator"+reset))
+	lines = append(lines, boxLine("     "+dim+"CP/M "+cpmVersion+" Emulator"+reset))
 	lines = append(lines, boxLine("     "+dim+"Z80 core "+z80Version()+reset))
 	lines = append(lines, boxLine(blank))
 	lines = append(lines, boxLine("     "+bold+machineName+reset))

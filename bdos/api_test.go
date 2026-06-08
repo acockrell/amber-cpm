@@ -30,6 +30,27 @@ func TestReturnVersion(t *testing.T) {
 	}
 }
 
+func TestDispatchVersionFilter(t *testing.T) {
+	mem := memory.New()
+	cpu := z80.New(mem)
+
+	// fn 50 (GetSetDateTime) is CP/M 3 only; should be rejected in 2.2 mode.
+	b22 := New("2.2", cpu, mem, nil)
+	cpu.C = 50
+	b22.Dispatch()
+	if cpu.A != 0xFF || cpu.HL() != 0xFFFF {
+		t.Errorf("2.2 mode fn50: A=%02X HL=%04X, want A=FF HL=FFFF", cpu.A, cpu.HL())
+	}
+
+	// fn 50 must still be dispatched in 3.0 mode (returns 0, not 0xFF).
+	b30 := New("3.0", cpu, mem, nil)
+	cpu.C = 50
+	b30.Dispatch()
+	if cpu.A == 0xFF {
+		t.Errorf("3.0 mode fn50 returned 0xFF — should not be filtered")
+	}
+}
+
 func TestMatchWild(t *testing.T) {
 	// matchWild is called with the base or ext part separately (never "*.COM" as one string).
 	// The caller splits "*.COM" into base="*" and ext="COM" before calling matchWild.

@@ -97,7 +97,7 @@ func main() {
 		if router != nil {
 			inputCh = router.Bytes()
 		}
-		ui.ShowSplash(screen, cfg.Machine, slots, inputCh)
+		ui.ShowSplash(screen, cfg.Machine, cfg.CPMVersion, slots, inputCh)
 	}
 
 	// Draw menu bar after splash clears the screen
