@@ -90,10 +90,15 @@ func Init(mem *memory.Memory, z80 *z80.CPU, h Handlers) {
 
 // installTraps writes the CALL-5 BDOS trap and CALL-0 warm-boot trap.
 func installTraps(mem *memory.Memory) {
-	// 0x0000: OUT (PortWarmBoot), A ; RET
-	mem.Write(0x0000, 0xD3)
-	mem.Write(0x0001, PortWarmBoot)
-	mem.Write(0x0002, 0xC9)
+	// 0x0000: JP BIOSBase+3 (WBOOT entry)
+	// CP/M 2.2 programs find the BIOS by reading the JP target at 0x0001-0x0002,
+	// then subtracting 3. An OUT trap here gives a junk BIOS address.
+	// The WBOOT entry in the BIOS table issues OUT (PortWBOOT) which triggers
+	// the warm-boot handler, so the warm-boot behaviour is preserved.
+	wboot := AddrBIOSBase + 3
+	mem.Write(0x0000, 0xC3)           // JP nn
+	mem.Write(0x0001, byte(wboot))    // lo
+	mem.Write(0x0002, byte(wboot>>8)) // hi
 
 	// 0x0005: OUT (PortBDOS), A ; RET
 	mem.Write(0x0005, 0xD3)
@@ -102,18 +107,42 @@ func installTraps(mem *memory.Memory) {
 }
 
 // installBIOSTable writes the 17-entry BIOS jump table starting at AddrBIOSBase.
-// Each entry: OUT (port), A ; RET (3 bytes).
+// Each entry is 3 bytes: opcode, port, RET.
+//
+// Entries that return a value in A use IN A,(port) (0xDB) so the In handler
+// result lands in A. Fire-and-forget entries use OUT (port), A (0xD3).
 func installBIOSTable(mem *memory.Memory) {
-	ports := []byte{
-		PortBOOT, PortWBOOT, PortCONST, PortCONIN, PortCONOUT,
-		PortLIST, PortAUXOUT, PortAUXIN,
-		PortHOME, PortSELDSK, PortSETTRK, PortSETSEC, PortSETDMA,
-		PortREAD, PortWRITE, PortLISTST, PortSECTRAN,
+	type entry struct {
+		port  byte
+		useIN bool // true = IN A,(port); false = OUT (port), A
+	}
+	entries := []entry{
+		{PortBOOT, false},    // 0  BOOT
+		{PortWBOOT, false},   // 1  WBOOT
+		{PortCONST, true},    // 2  CONST  — returns 0/0xFF in A
+		{PortCONIN, true},    // 3  CONIN  — blocks, returns char in A
+		{PortCONOUT, false},  // 4  CONOUT
+		{PortLIST, false},    // 5  LIST
+		{PortAUXOUT, false},  // 6  PUNCH/AUXOUT
+		{PortAUXIN, true},    // 7  READER/AUXIN — returns 0x1A (EOF) in A
+		{PortHOME, false},    // 8  HOME
+		{PortSELDSK, false},  // 9  SELDSK  — result in HL via Out handler
+		{PortSETTRK, false},  // 10 SETTRK
+		{PortSETSEC, false},  // 11 SETSEC
+		{PortSETDMA, false},  // 12 SETDMA
+		{PortREAD, false},    // 13 READ    — result in A via Out handler
+		{PortWRITE, false},   // 14 WRITE   — result in A via Out handler
+		{PortLISTST, true},   // 15 LISTST  — returns 0xFF (ready) in A
+		{PortSECTRAN, false}, // 16 SECTRAN — result in HL via Out handler
 	}
 	addr := AddrBIOSBase
-	for _, port := range ports {
-		mem.Write(addr, 0xD3)   // OUT (n), A
-		mem.Write(addr+1, port)
+	for _, e := range entries {
+		if e.useIN {
+			mem.Write(addr, 0xDB) // IN A,(n)
+		} else {
+			mem.Write(addr, 0xD3) // OUT (n), A
+		}
+		mem.Write(addr+1, e.port)
 		mem.Write(addr+2, 0xC9) // RET
 		addr += 3
 	}
