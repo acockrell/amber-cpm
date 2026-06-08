@@ -347,15 +347,24 @@ func ResetConsoleOutput() {
 	outCol = 0
 }
 
+// osborneLogicalCols is the Osborne 1's video memory logical width per row.
+// The display window shows the first outColumns chars; the remainder
+// (e.g. cols 80-127 on a ScreenPak) is stored in RAM but off-screen.
+// At col 128 the hardware wraps to the next logical row.
+const osborneLogicalCols = 128
+
 // emitChar writes a single visible character while tracking the virtual
-// cursor column. Characters past the configured screen width are
-// silently dropped — matching real Osborne 1 behavior where video memory
-// is 128 chars wide logically but only 80 chars are displayed. Programs
-// commonly write into the off-screen region; without this drop they
-// would wrap to the next host-terminal line and corrupt the layout.
+// cursor column. Characters past the configured screen width but before
+// the logical-row edge (128) are silently dropped — matching real
+// Osborne 1 behavior. At the logical edge, auto-wrap so programs that
+// write 128 chars per row without explicit CR+LF advance correctly.
 func emitChar(s string) {
 	if outColumns > 0 && outCol >= outColumns {
-		outCol++ // track position but suppress output
+		outCol++
+		if outCol >= osborneLogicalCols {
+			fmt.Fprint(os.Stdout, "\r\n")
+			outCol = 0
+		}
 		return
 	}
 	fmt.Fprint(os.Stdout, s)
