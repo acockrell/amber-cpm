@@ -136,6 +136,9 @@ func main() {
 
 	switch {
 	case *comFile != "":
+		if screen.Active() {
+			screen.Clear()
+		}
 		fmt.Fprintf(os.Stderr, "amber CP/M 3 — %s\n", cfg.Machine)
 		runCOM(z80, mem, *comFile)
 
