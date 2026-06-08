@@ -3,8 +3,8 @@ package bios
 import (
 	"fmt"
 
-	"github.com/acockrell/amber/disk"
-	"github.com/acockrell/amber/memory"
+	"github.com/acockrell/amber-cpm/disk"
+	"github.com/acockrell/amber-cpm/memory"
 )
 
 // DiskIO holds the BIOS disk I/O state machine and provides the disk-related

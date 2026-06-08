@@ -13,7 +13,7 @@ package bios
 
 import (
 	"github.com/acockrell/amber-z80"
-	"github.com/acockrell/amber/memory"
+	"github.com/acockrell/amber-cpm/memory"
 )
 
 // I/O port assignments

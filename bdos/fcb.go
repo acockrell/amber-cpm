@@ -3,7 +3,7 @@ package bdos
 import (
 	"strings"
 
-	"github.com/acockrell/amber/memory"
+	"github.com/acockrell/amber-cpm/memory"
 )
 
 // FCB is the 36-byte File Control Block passed to BDOS file functions.

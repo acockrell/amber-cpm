@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/acockrell/amber/bios"
+	"github.com/acockrell/amber-cpm/bios"
 )
 
 // fn13: Reset Disk System — deselect all drives, reset DMA to default.

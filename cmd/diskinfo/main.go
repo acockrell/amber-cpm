@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/acockrell/amber/disk"
+	"github.com/acockrell/amber-cpm/disk"
 )
 
 func main() {

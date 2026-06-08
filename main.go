@@ -8,14 +8,14 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/acockrell/amber/bdos"
-	"github.com/acockrell/amber/bios"
-	"github.com/acockrell/amber/ccp"
-	"github.com/acockrell/amber/config"
+	"github.com/acockrell/amber-cpm/bdos"
+	"github.com/acockrell/amber-cpm/bios"
+	"github.com/acockrell/amber-cpm/ccp"
+	"github.com/acockrell/amber-cpm/config"
 	"github.com/acockrell/amber-z80"
-	"github.com/acockrell/amber/disk"
-	"github.com/acockrell/amber/memory"
-	"github.com/acockrell/amber/ui"
+	"github.com/acockrell/amber-cpm/disk"
+	"github.com/acockrell/amber-cpm/memory"
+	"github.com/acockrell/amber-cpm/ui"
 )
 
 func main() {

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/acockrell/amber/bios"
-	"github.com/acockrell/amber/disk"
+	"github.com/acockrell/amber-cpm/bios"
+	"github.com/acockrell/amber-cpm/disk"
 )
 
 // DriveUser returns the current drive (0=A) and user area (0–15).

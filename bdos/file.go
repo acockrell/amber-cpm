@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/acockrell/amber/disk"
+	"github.com/acockrell/amber-cpm/disk"
 )
 
 // openFile tracks state for an open CP/M file.

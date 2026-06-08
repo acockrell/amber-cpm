@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/acockrell/amber/bios"
+	"github.com/acockrell/amber-cpm/bios"
 	"github.com/acockrell/amber-z80"
-	"github.com/acockrell/amber/disk"
-	"github.com/acockrell/amber/memory"
+	"github.com/acockrell/amber-cpm/disk"
+	"github.com/acockrell/amber-cpm/memory"
 )
 
 // BDOS holds all state for the CP/M 3 operating system layer.

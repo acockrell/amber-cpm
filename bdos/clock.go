@@ -3,7 +3,7 @@ package bdos
 import (
 	"time"
 
-	"github.com/acockrell/amber/bios"
+	"github.com/acockrell/amber-cpm/bios"
 )
 
 // UpdateSystemClock refreshes the date/time bytes in the Z80 system page
