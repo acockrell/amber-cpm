@@ -4,9 +4,13 @@ machine = "osborne-1a"
 type          = "td0"
 path          = "disks/OS1SYSD.TD0"
 readonly      = true
-system_tracks = 3
 
 [drives.b]
 type          = "td0"
 path          = "disks/OS1SYSS.TD0"
+readonly      = true
+
+[drives.c]
+type          = "td0"
+path          = "disks/OS1DBASE.IMD"
 readonly      = true
