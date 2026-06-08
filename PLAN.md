@@ -1,0 +1,156 @@
+# Osborne 1A Support — Implementation Plan
+
+Add support for the Osborne 1A: same Z80 @ 4 MHz, 64 KB RAM as the
+Osborne 1, plus double-density 5.25" floppies (185 KB SSDD on top of
+the original 90 KB SSSD) and a ScreenPak adapter for an 80×24 external
+monitor. Shipped with CP/M 2.2 — no banked memory, so CP/M 3 was never
+offered on this machine.
+
+Amber today is strictly CP/M 3: reads Osborne 1 SSSD disks (geometry
+in `disk/known_dpb.go`), always runs its own integrated CP/M 3 BDOS at
+0x0005, returns 0x31 from BDOS fn 12. `--boot` is a stub.
+
+Scope picked: machine profile + DD disks + CP/M 2.2 personality +
+working `--boot` that loads a real Osborne 1 CP/M 2.2 system disk.
+ScreenPak defaults to 80 cols. User has period `.imd`/`.td0` images to
+validate against.
+
+Each task below is sized to be a single commit. Tasks are independent
+unless a prerequisite is called out. The order is suggested, not
+mandatory — within a phase you can land tasks in any order that keeps
+the build green.
+
+---
+
+## Phase 1 — Profile + DD geometry
+
+Goal: amber recognises `osborne-1a`, mounts SSDD Osborne floppies,
+runs well-behaved CP/M 2.2 `.COM` files via amber's existing CP/M 3
+BDOS (calls 0–40 are identical in 2.2 and 3.0).
+
+- [ ] **1.1** Add `osborne-1a` machine profile to `config/machines.go`
+  (4 MHz, 80 cols, 24 rows, adm3a). Update profile lookup tests if
+  any.
+- [ ] **1.2** Add Osborne 1A DD entry to `disk/known_dpb.go`.
+  Validate geometry, block size, reserved-track count and skew
+  against a user-supplied `.imd`/`.td0` before committing. Add a unit
+  test that asserts the entry is selected for the matching geometry.
+- [ ] **1.3** Update `README.md` machines table + `CLAUDE.md` if it
+  mentions the supported set.
+- [ ] **1.4** Sample `osborne1a.toml` config in the repo root, mirroring
+  the existing `osborne.toml`.
+
+Phase exit: `./amber -config osborne1a.toml` boots; mounting the
+user's Osborne 1A DD image on A shows a clean `DIR`; existing Osborne
+1 SSSD path unaffected.
+
+---
+
+## Phase 2 — CP/M 2.2 personality
+
+Goal: amber's existing CP/M 3 BDOS impersonates CP/M 2.2 when
+configured. Independent of Phase 3 — useful on its own for running 2.2
+binaries that probe the version byte.
+
+- [ ] **2.1** Add `CPMVersion` field to `MachineProfile` in
+  `config/machines.go` (default `"3.0"`); plumb through TOML parsing.
+  No behavior change yet — just the config surface.
+- [ ] **2.2** `bdos/console.go fnReturnVersion`: return `0x22` when
+  the active config is 2.2. Unit test both branches.
+- [ ] **2.3** `bdos/bdos.go` dispatch: when 2.2 mode is active, return
+  the CP/M 2.2 "function not implemented" sentinel (A=0xFF,
+  BA=0xFFFF) for calls ≥ 40 and the 60 / 98 / 100–110 extensions.
+  Unit test that a 2.2-configured BDOS rejects fn 50 while a 3.0
+  config still services it.
+- [ ] **2.4** `ui/splash.go` + `ui/statusbar.go` display `CP/M 2.2`
+  when configured.
+
+Phase exit: a CP/M 2.2 program that calls fn 12 sees `0x22`; one that
+calls fn 50+ gets `0xFF`; existing CP/M 3 test suite unchanged.
+
+---
+
+## Phase 3 — Boot real Osborne 1 system disk
+
+Goal: `./amber -boot A:` loads CCP+BDOS from the disk's reserved
+tracks and runs disk-resident CP/M 2.2 on the Z80 core. Disk's BDOS
+runs natively; only BIOS calls trap to Go.
+
+Phase 3 is bigger than 1 and 2 combined. Break it as follows; each
+step keeps existing tests green and leaves the boot path either
+stubbed (as it is today) or working incrementally for one well-tested
+case.
+
+### 3.A — Infrastructure (no user-visible change)
+
+- [ ] **3.1** Refactor `bios/` dispatch to support multiple
+  personalities. Today there's a single CP/M 3 dispatch table; extract
+  a `Personality` interface (Dispatch, JumpTable, EntryAddr). Wire
+  existing code as the `cpm3` implementation. Pure refactor — no
+  behavior change, no new files used at runtime yet.
+- [ ] **3.2** New file `bios/cpm22.go` with the empty CP/M 2.2
+  personality skeleton: the 17-entry jump table layout
+  (COLDBOOT, WBOOT, CONST, CONIN, CONOUT, LIST, PUNCH, READER,
+  HOME, SELDSK, SETTRK, SETSEC, SETDMA, READ, WRITE, LISTST,
+  SECTRAN), each entry a Go stub that returns "unimplemented". Not
+  yet selectable from config.
+- [ ] **3.3** `disk/fs.go` (or new `disk/sysarea.go`): helper to read
+  raw reserved-track bytes by absolute (track, sector), bypassing the
+  extent-based file layer. Unit test against a known SSSD image.
+
+### 3.B — BIOS personality implementation
+
+- [ ] **3.4** Implement console group in `bios/cpm22.go`: CONST,
+  CONIN, CONOUT, routed through the existing `bdos/input.go
+  InputRouter` and stdout writer. Implement LIST/PUNCH/READER as
+  no-ops with status flags. Unit-tested where possible; manually
+  testable by jumping to a tiny test ROM that just echoes chars.
+- [ ] **3.5** Implement disk group in `bios/cpm22.go`: HOME, SELDSK,
+  SETTRK, SETSEC, SETDMA, READ, WRITE, SECTRAN. Route through the
+  existing `disk.FS` layer; SECTRAN delegates to `FS.physAddress` so
+  skew tables stay in one place. Unit test READ against a fixture
+  image.
+
+### 3.C — Boot path
+
+- [ ] **3.6** `main.go bootFromDisk`: replace the stub. When invoked
+  with a 2.2-configured drive, (a) read CCP+BDOS bytes from the
+  disk's reserved tracks via 3.3, (b) write them to their canonical
+  RAM addresses derived from the configured top-of-memory BIOS base,
+  (c) install the Go-backed BIOS jump table from the 2.2 personality
+  at BIOS base, (d) disable the integrated-BDOS OUT-trap at 0x0005
+  for this run, (e) set PC to the cold-boot vector. Gate the whole
+  thing on `cpm_version = "2.2"`.
+- [ ] **3.7** Implement WBOOT (warm boot): re-read CCP from disk each
+  time, as real CP/M does. Required for `CTRL-C` in a program to
+  return cleanly to the period CCP.
+- [ ] **3.8** `-boot A` CLI flag wiring + `BootDrive` config field.
+  Parse, validate, surface in `--help`.
+
+### 3.D — UX + polish
+
+- [ ] **3.9** Splash and operator console show "Booting from A:" and,
+  once running, the BIOS version string read from disk if present.
+- [ ] **3.10** Document the boot flow in `CLAUDE.md`; add a "Boot a
+  real CP/M 2.2 system disk" section to `README.md`.
+
+### 3.E — Deferred until Phase 3 is working
+
+- [ ] **3.11** Generalise to other machines whose system disks the
+  mechanism can boot (Executive CP/M 3 system disks, Kaypro CP/M 2.2,
+  TRS-80 Model 4). Re-plan when 3.10 is done.
+
+Phase 3 exit: `./amber -boot A: -config osborne1a.toml` with the
+user's real Osborne 1 system disk prints the period CP/M 2.2 banner
+and runs DIR/STAT/PIP/etc. CP/M 3 path unchanged.
+
+---
+
+## Out of scope
+
+- Banked-memory CP/M 3 on Osborne 1A. The machine doesn't have banked
+  RAM.
+- Emulating Osborne 1 hardware port-level I/O (6821 PIA, modem,
+  keyboard scanner). The Go-backed BIOS substitution in Phase 3
+  sidesteps this.
+- IMD/TD0 write-back (separate known limitation in CLAUDE.md).

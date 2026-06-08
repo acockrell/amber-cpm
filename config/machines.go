@@ -10,6 +10,13 @@ type MachineProfile struct {
 }
 
 var machines = map[string]MachineProfile{
+	"osborne-1": {
+		Name:        "Osborne 1",
+		CPUSpeedMHz: 4.0,
+		Columns:     52,
+		Rows:        24,
+		Terminal:    "adm3a",
+	},
 	"osborne-executive": {
 		Name:        "Osborne Executive",
 		CPUSpeedMHz: 4.0,

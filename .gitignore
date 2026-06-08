@@ -1,5 +1,7 @@
 # Build output
 amber
+diskinfo
+extract
 
 # Runtime drive contents (user-supplied files)
 drives/*/*

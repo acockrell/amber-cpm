@@ -17,8 +17,3 @@ type         = "imd"
 path         = "disks/Disk03.IMD"
 readonly     = true
 system_tracks = 3
-
-[drives.d]
-type         = "hostfs"
-path         = "disks/dbase-host"
-readonly     = false

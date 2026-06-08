@@ -1,0 +1,7 @@
+machine = "osborne-1"
+
+[drives.a]
+type         = "td0"
+path         = "disks/os1basic.td0"
+readonly     = true
+system_tracks = 3
