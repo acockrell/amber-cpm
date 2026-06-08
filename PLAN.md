@@ -113,14 +113,16 @@ case.
 
 ### 3.C — Boot path
 
-- [ ] **3.6** `main.go bootFromDisk`: replace the stub. When invoked
-  with a 2.2-configured drive, (a) read CCP+BDOS bytes from the
-  disk's reserved tracks via 3.3, (b) write them to their canonical
-  RAM addresses derived from the configured top-of-memory BIOS base,
-  (c) install the Go-backed BIOS jump table from the 2.2 personality
-  at BIOS base, (d) disable the integrated-BDOS OUT-trap at 0x0005
-  for this run, (e) set PC to the cold-boot vector. Gate the whole
-  thing on `cpm_version = "2.2"`.
+- [x] **3.6** `main.go bootFromDisk`: framework wired. Loads system
+  image, installs CP/M 2.2 personality, swaps the CALL-5 trap for a
+  JP to the on-disk BDOS, jumps to cold entry. Gated on
+  `cpm_version = "2.2"` + populated `MachineProfile.SystemImage`.
+  **Open**: canonical Osborne 1A addresses still wrong — empirical
+  dump of a real disk shows CCP cold entry at 0xCE5C/0xCE58 (so
+  CBASE = 0xCE00, BDOS = 0xD606, BIOS likely 0xE400 not 0xEF00) and
+  track 0 sector 3 contains port-I/O code suggesting skew is also
+  involved. Needs Osborne 1A BIOS ROM disassembly + DD-format skew
+  table before -boot can complete a real boot. Tracking as 3.6a.
 - [ ] **3.7** Implement WBOOT (warm boot): re-read CCP from disk each
   time, as real CP/M does. Required for `CTRL-C` in a program to
   return cleanly to the period CCP.
@@ -133,6 +135,16 @@ case.
   once running, the BIOS version string read from disk if present.
 - [ ] **3.10** Document the boot flow in `CLAUDE.md`; add a "Boot a
   real CP/M 2.2 system disk" section to `README.md`.
+
+### 3.D.1 — 3.6a: Osborne 1A boot-layout investigation
+
+- [ ] **3.6a** Disassemble `reference/Osborne-1/os1-144.rom` (the
+  Osborne 1 BIOS v1.44, 4 KB). Find the cold-boot loader's sector
+  read sequence, target RAM addresses for CCP/BDOS, the BIOS jump
+  table base, and the sector skew used. Update
+  `osborne-1` / `osborne-1a` machine profiles with the authoritative
+  values and add the Osborne 1A DD skew table to
+  `disk/known_dpb.go`. Verify `-boot a` prints the period 2.2 banner.
 
 ### 3.E — Deferred until Phase 3 is working
 
