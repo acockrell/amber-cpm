@@ -298,7 +298,9 @@ var osborneGraphics = [...]rune{
 
 // ADM-3A → ANSI output translation state machine.
 // Sequences handled:
+//   0x16 (^V)          → ESC[H           (Osborne 1 cursor home)
 //   0x1A (^Z)          → ESC[2J ESC[H    (clear screen; suppressed in graphics mode)
+//   0x7B               → space           (Osborne 1 ROM screen-fill/blank character)
 //   ESC )              → ESC[2m          (half intensity / dim on)
 //   ESC (              → ESC[22m         (normal intensity)
 //   ESC 1              → ESC[4m          (underline on)
@@ -311,6 +313,15 @@ var (
 	outState      int  // 0=normal 1=ESC 2=ESC= row pending 3=ESC= col pending
 	outGraphics   bool // true while between ESC g … ESC G
 )
+
+// ResetConsoleOutput resets the output translation state machine.
+// Must be called at the start of each program run to prevent state
+// leaking from one program to the next (e.g. ESC g left on by AUTOST).
+func ResetConsoleOutput() {
+	outCursorRow = 0
+	outState = 0
+	outGraphics = false
+}
 
 // consoleWrite outputs a character or string to the terminal, handling raw/cooked mode.
 // In raw mode (InputRouter active): CR is passed through, LF → CR+LF, and
@@ -354,6 +365,10 @@ func consoleWrite(s string) {
 					fmt.Fprintf(os.Stdout, "%c", osborneGraphics[ch])
 				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home
 					fmt.Fprint(os.Stdout, "\x1b[2J\x1b[H")
+				} else if ch == 0x16 { // ^V = Osborne 1 cursor home
+					fmt.Fprint(os.Stdout, "\x1b[H")
+				} else if ch == 0x7b { // '{' = Osborne 1 ROM screen-fill/blank
+					fmt.Fprint(os.Stdout, " ")
 				} else if ch == '\n' {
 					fmt.Fprint(os.Stdout, "\r\n")
 				} else {

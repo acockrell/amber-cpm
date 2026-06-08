@@ -205,6 +205,7 @@ func (c *CCP) runCOM(name, args string) {
 	setupFCBs(c.mem, c.bdos, args)
 	bios.Init(c.mem, c.cpu, c.biosHandlers)
 	c.bdos.UpdateSystemClock()
+	bdos.ResetConsoleOutput()
 
 	// Save drive/user so we return to the same place after the program exits.
 	savedDrive, savedUser := c.bdos.DriveUser()
