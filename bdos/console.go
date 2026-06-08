@@ -380,6 +380,10 @@ func consoleWrite(s string) {
 					fmt.Fprint(os.Stdout, " ")
 				} else if ch == '\n' {
 					fmt.Fprint(os.Stdout, "\r\n")
+				} else if ch >= 0x80 {
+					// Osborne 1 uses bit 7 as a display attribute (reverse video).
+					// Strip it and emit the base character with ANSI reverse video.
+					fmt.Fprintf(os.Stdout, "\x1b[7m%c\x1b[0m", ch&0x7F)
 				} else {
 					fmt.Fprintf(os.Stdout, "%c", ch)
 				}
