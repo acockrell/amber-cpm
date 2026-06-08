@@ -154,3 +154,17 @@ and runs DIR/STAT/PIP/etc. CP/M 3 path unchanged.
   keyboard scanner). The Go-backed BIOS substitution in Phase 3
   sidesteps this.
 - IMD/TD0 write-back (separate known limitation in CLAUDE.md).
+
+---
+
+## Phase 4 — CP/M 2.2 Personality Mode
+
+Goal: Allow amber to act as a native CP/M 2.2 environment via High-Level Emulation (HLE) without requiring a real system disk. This is useful for running legacy software on machines that don't support (or don't need) the full CP/M 3.0 banked environment.
+
+- [ ] **4.1** Add `CPMVersion` (string or enum) to `MachineProfile` in `config/machines.go`. Default to `"3.0"`.
+- [ ] **4.2** Initialize `BDOS.Version` from the machine profile during startup.
+- [ ] **4.3** Update `BDOS.fnReturnVersion` (Function 12) to return `0x0022` when in 2.2 mode (instead of `0x0031`).
+- [ ] **4.4** Enforce memory constraints: in 2.2 mode, disable bank-switching BIOS calls (`SELMEM`, `SETBNK`) and ensure the BDOS pointer at `0x0006` reflects a non-banked 64KB map.
+- [ ] **4.5** Call Filtering: Ensure extended CP/M 3.0 functions (Fn 44+) return a standard error (`0xFF` in `A`) or a safe no-op when the personality is set to 2.2.
+- [ ] **4.6** Verification: Boot with an Osborne 1A profile and confirm that `STAT.COM` (2.2 version) and other legacy utilities correctly identify the OS.
+
