@@ -263,43 +263,55 @@ func rawReadByte() byte {
 	return buf[0]
 }
 
-// outEscPending is set when consoleWrite has seen an ESC byte but not yet
-// the following byte that determines the escape sequence type.
-var outEscPending bool
+// ADM-3A → ANSI output translation state machine.
+// Sequences handled:
+//   0x1A (^Z)          → ESC[2J ESC[H  (clear screen + cursor home)
+//   ESC )              → ESC[7m        (reverse video on)
+//   ESC (              → ESC[0m        (reverse video off)
+//   ESC = row col      → ESC[r;cH      (cursor position, 0-based raw row/col)
+var (
+	outEscPending bool
+	outCursorRow  byte // saved row byte while waiting for col
+	outState      int  // 0=normal, 1=saw ESC, 2=saw ESC '=', waiting for row, 3=waiting for col
+)
 
 // consoleWrite outputs a character or string to the terminal, handling raw/cooked mode.
-// In raw mode (InputRouter active): CR is passed through, LF → CR+LF.
+// In raw mode (InputRouter active): CR is passed through, LF → CR+LF, and
+// ADM-3A escape sequences are translated to ANSI equivalents.
 // In cooked mode: suppress bare CR (terminal converts LF to CR+LF automatically).
-//
-// Osborne 1 ADM-3A highlight sequences are translated to ANSI equivalents:
-//   ESC )  →  ESC [ 7 m  (reverse video on)
-//   ESC (  →  ESC [ 0 m  (reverse video off)
-// On a VT100 terminal these sequences are "Designate G1/G0 Character Set" and
-// silently consume the following character, corrupting the output.
 func consoleWrite(s string) {
 	if globalInputRouter != nil {
 		for i := 0; i < len(s); i++ {
 			ch := s[i]
-			if outEscPending {
-				outEscPending = false
+			switch outState {
+			case 1: // saw ESC
+				outState = 0
 				switch ch {
 				case ')':
-					fmt.Fprint(os.Stdout, "\x1b[7m") // reverse video on
+					fmt.Fprint(os.Stdout, "\x1b[7m")
 				case '(':
-					fmt.Fprint(os.Stdout, "\x1b[0m") // reverse video off
+					fmt.Fprint(os.Stdout, "\x1b[0m")
+				case '=':
+					outState = 2 // cursor address: next byte is row
 				default:
 					fmt.Fprintf(os.Stdout, "\x1b%c", ch)
 				}
-				continue
-			}
-			if ch == 0x1b {
-				outEscPending = true
-				continue
-			}
-			if ch == '\n' {
-				fmt.Fprint(os.Stdout, "\r\n")
-			} else {
-				fmt.Fprintf(os.Stdout, "%c", ch)
+			case 2: // saw ESC '=', waiting for row
+				outCursorRow = ch
+				outState = 3
+			case 3: // waiting for col
+				outState = 0
+				fmt.Fprintf(os.Stdout, "\x1b[%d;%dH", int(outCursorRow)+1, int(ch)+1)
+			default: // normal
+				if ch == 0x1b {
+					outState = 1
+				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home
+					fmt.Fprint(os.Stdout, "\x1b[2J\x1b[H")
+				} else if ch == '\n' {
+					fmt.Fprint(os.Stdout, "\r\n")
+				} else {
+					fmt.Fprintf(os.Stdout, "%c", ch)
+				}
 			}
 		}
 		return
