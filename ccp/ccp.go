@@ -206,11 +206,16 @@ func (c *CCP) runCOM(name, args string) {
 	bios.Init(c.mem, c.cpu, c.biosHandlers)
 	c.bdos.UpdateSystemClock()
 
+	// Save drive/user so we return to the same place after the program exits.
+	savedDrive, savedUser := c.bdos.DriveUser()
+
 	c.cpu.SP = addrSP
 	c.cpu.PC = addrTPA
 	c.cpu.Halted = false
 	c.runProgram()
 	fmt.Print("\r\n")
+
+	c.bdos.SetDriveUser(savedDrive, savedUser)
 }
 
 // runProgram executes Z80 code until the CPU halts.
