@@ -263,48 +263,95 @@ func rawReadByte() byte {
 	return buf[0]
 }
 
+// Osborne 1 graphics character ROM mapping (codes 0x01–0x1A in ESC g mode).
+// The ROM places block-element glyphs at these positions; the exact layout is
+// inferred from the HELP.COM display and period software.
+var osborneGraphics = [...]rune{
+	0:    ' ',  // 0x01 – not used in range, but keep index aligned
+	0x01: '·',
+	0x02: '▖', // lower-left quadrant
+	0x03: '▗', // lower-right quadrant
+	0x04: '▘', // upper-left quadrant
+	0x05: '▙',
+	0x06: '▚',
+	0x07: '▛',
+	0x08: '▜',
+	0x09: '▝', // upper-right quadrant
+	0x0A: '▞',
+	0x0B: '▟',
+	0x0C: '▀', // upper half-block
+	0x0D: '▌', // left half-block
+	0x0E: '▐', // right half-block
+	0x0F: '▄', // lower half-block
+	0x10: '█', // full block
+	0x11: '░', // light shade
+	0x12: '▒', // medium shade
+	0x13: '▓', // dark shade
+	0x14: '─', // horizontal line
+	0x15: '│', // vertical line
+	0x16: '┌',
+	0x17: '┐',
+	0x18: '└',
+	0x19: '┘',
+	0x1A: '┼', // cross (NOT clear-screen in graphics mode)
+}
+
 // ADM-3A → ANSI output translation state machine.
 // Sequences handled:
-//   0x1A (^Z)          → ESC[2J ESC[H  (clear screen + cursor home)
-//   ESC )              → ESC[7m        (reverse video on)
-//   ESC (              → ESC[0m        (reverse video off)
-//   ESC = row col      → ESC[r;cH      (cursor position, 0-based raw row/col)
+//   0x1A (^Z)          → ESC[2J ESC[H    (clear screen; suppressed in graphics mode)
+//   ESC )              → ESC[2m          (half intensity / dim on)
+//   ESC (              → ESC[22m         (normal intensity)
+//   ESC 1              → ESC[4m          (underline on)
+//   ESC m              → ESC[24m         (underline off)
+//   ESC g              → enter graphics mode (chars 0x01–0x1A → block glyphs)
+//   ESC G              → exit  graphics mode
+//   ESC = row col      → ESC[r+1;c+1H    (cursor position, 0-based raw bytes)
 var (
-	outEscPending bool
-	outCursorRow  byte // saved row byte while waiting for col
-	outState      int  // 0=normal, 1=saw ESC, 2=saw ESC '=', waiting for row, 3=waiting for col
+	outCursorRow  byte
+	outState      int  // 0=normal 1=ESC 2=ESC= row pending 3=ESC= col pending
+	outGraphics   bool // true while between ESC g … ESC G
 )
 
 // consoleWrite outputs a character or string to the terminal, handling raw/cooked mode.
 // In raw mode (InputRouter active): CR is passed through, LF → CR+LF, and
-// ADM-3A escape sequences are translated to ANSI equivalents.
+// Osborne 1 ADM-3A escape sequences are translated to ANSI equivalents.
 // In cooked mode: suppress bare CR (terminal converts LF to CR+LF automatically).
 func consoleWrite(s string) {
 	if globalInputRouter != nil {
 		for i := 0; i < len(s); i++ {
 			ch := s[i]
 			switch outState {
-			case 1: // saw ESC
+			case 1: // saw ESC — dispatch on next byte
 				outState = 0
 				switch ch {
 				case ')':
-					fmt.Fprint(os.Stdout, "\x1b[7m")
+					fmt.Fprint(os.Stdout, "\x1b[2m")  // half intensity on
 				case '(':
-					fmt.Fprint(os.Stdout, "\x1b[0m")
+					fmt.Fprint(os.Stdout, "\x1b[22m") // normal intensity
+				case '1':
+					fmt.Fprint(os.Stdout, "\x1b[4m")  // underline on
+				case 'm':
+					fmt.Fprint(os.Stdout, "\x1b[24m") // underline off
+				case 'g':
+					outGraphics = true
+				case 'G':
+					outGraphics = false
 				case '=':
 					outState = 2 // cursor address: next byte is row
 				default:
 					fmt.Fprintf(os.Stdout, "\x1b%c", ch)
 				}
-			case 2: // saw ESC '=', waiting for row
+			case 2: // ESC '=' seen — waiting for row byte
 				outCursorRow = ch
 				outState = 3
-			case 3: // waiting for col
+			case 3: // waiting for col byte
 				outState = 0
 				fmt.Fprintf(os.Stdout, "\x1b[%d;%dH", int(outCursorRow)+1, int(ch)+1)
-			default: // normal
+			default: // normal output
 				if ch == 0x1b {
 					outState = 1
+				} else if outGraphics && ch >= 0x01 && ch <= 0x1a {
+					fmt.Fprintf(os.Stdout, "%c", osborneGraphics[ch])
 				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home
 					fmt.Fprint(os.Stdout, "\x1b[2J\x1b[H")
 				} else if ch == '\n' {
