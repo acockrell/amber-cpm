@@ -85,7 +85,7 @@ func (b *BDOS) DriveInfo(driveIdx int) (path string, readOnly bool, mounted bool
 	if hfs, ok := d.Image.(*disk.HostFSImage); ok {
 		return hfs.Path(), d.ReadOnly, true
 	}
-	return "", d.ReadOnly, true
+	return d.Path, d.ReadOnly, true
 }
 
 // Mount attaches a drive (0=A … 15=P).

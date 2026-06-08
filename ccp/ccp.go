@@ -264,6 +264,7 @@ func (c *CCP) mountImage(driveIdx int, imagePath string) error {
 		return err
 	}
 	drv := disk.NewDrive(img, 0)
+	drv.Path = imagePath
 	c.bdos.RemountDrive(driveIdx, drv)
 	c.diskIO.RemountDrive(driveIdx, drv)
 	return nil

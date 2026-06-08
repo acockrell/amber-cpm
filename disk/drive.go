@@ -9,6 +9,7 @@ type Drive struct {
 	FS       *FS
 	ReadOnly bool
 	Label    string
+	Path     string // source image path, for display
 }
 
 // NewDrive creates a Drive from an image, deriving DPB from geometry.

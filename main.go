@@ -67,6 +67,7 @@ func main() {
 			log.Fatalf("drive %s: %v", letter, err)
 		}
 		drv := disk.NewDrive(img, dcfg.SystemTracks)
+		drv.Path = dcfg.Path
 		b.Mount(idx, drv)
 		diskIO.Mount(idx, drv)
 	}
