@@ -307,9 +307,8 @@ var osborneGraphics = [...]rune{
 
 // ADM-3A → ANSI output translation state machine.
 // Sequences handled:
-//   0x16 (^V)          → ESC[H           (Osborne 1 cursor home)
-//   0x1A (^Z)          → ESC[2J ESC[H    (clear screen; suppressed in graphics mode)
-//   0x7B               → space           (Osborne 1 ROM screen-fill/blank character)
+//   0x16 (^V)          → ESC[2;1H        (Osborne 1 cursor home → CP/M viewport top)
+//   0x1A (^Z)          → ESC[2J ESC[2;1H (clear screen + home)
 //   ESC )              → ESC[2m          (half intensity / dim on)
 //   ESC (              → ESC[22m         (normal intensity)
 //   ESC 1              → ESC[4m          (underline on)
@@ -376,14 +375,8 @@ func consoleWrite(s string) {
 					fmt.Fprint(os.Stdout, "\x1b[2J\x1b[2;1H")
 				} else if ch == 0x16 { // ^V = Osborne 1 cursor home → row 2 (below amber menubar)
 					fmt.Fprint(os.Stdout, "\x1b[2;1H")
-				} else if ch == 0x7b { // '{' = Osborne 1 ROM screen-fill/blank
-					fmt.Fprint(os.Stdout, " ")
 				} else if ch == '\n' {
 					fmt.Fprint(os.Stdout, "\r\n")
-				} else if ch >= 0x80 {
-					// Osborne 1 uses bit 7 as a display attribute (reverse video).
-					// Strip it and emit the base character with ANSI reverse video.
-					fmt.Fprintf(os.Stdout, "\x1b[7m%c\x1b[0m", ch&0x7F)
 				} else {
 					fmt.Fprintf(os.Stdout, "%c", ch)
 				}

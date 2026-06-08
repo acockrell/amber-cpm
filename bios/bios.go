@@ -174,7 +174,10 @@ func installIOHandlers(z80 *z80.CPU, h Handlers) {
 			}
 		case PortCONOUT:
 			if h.CONOUT != nil {
-				h.CONOUT(z80.E)
+				// CP/M BIOS CONOUT takes the character in register C
+				// (not E like BDOS fn2). MBASIC and other programs that
+				// call BIOS CONOUT directly use C.
+				h.CONOUT(z80.C)
 			}
 		case PortLIST, PortAUXOUT:
 			// Printer / auxiliary output — discard
