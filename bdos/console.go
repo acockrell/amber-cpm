@@ -347,15 +347,19 @@ func ResetConsoleOutput() {
 	outCol = 0
 }
 
-// emitChar writes a single visible character and tracks column position
-// so we can auto-wrap at the configured screen width.
+// emitChar writes a single visible character while tracking the virtual
+// cursor column. Characters past the configured screen width are
+// silently dropped — matching real Osborne 1 behavior where video memory
+// is 128 chars wide logically but only 80 chars are displayed. Programs
+// commonly write into the off-screen region; without this drop they
+// would wrap to the next host-terminal line and corrupt the layout.
 func emitChar(s string) {
+	if outColumns > 0 && outCol >= outColumns {
+		outCol++ // track position but suppress output
+		return
+	}
 	fmt.Fprint(os.Stdout, s)
 	outCol++
-	if outColumns > 0 && outCol >= outColumns {
-		fmt.Fprint(os.Stdout, "\r\n")
-		outCol = 0
-	}
 }
 
 // consoleWrite outputs a character or string to the terminal, handling raw/cooked mode.
