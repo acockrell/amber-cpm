@@ -72,9 +72,39 @@ func (b *BDOS) fnGetROVector() {
 	b.setReturnWord(mask)
 }
 
-// fn31: Get Disk Parameter Block address — returns 0 (stub).
+// fn31: Get Disk Parameter Block address.
+// Writes the current drive's DPB to a fixed memory region and returns its address.
+// CP/M 2.2 DPB layout (15 bytes):
+//
+//	+0  SPT  (2 LE)  128-byte sectors per track
+//	+2  BSH  (1)     block shift factor
+//	+3  BLM  (1)     block mask
+//	+4  EXM  (1)     extent mask
+//	+5  DSM  (2 LE)  total blocks - 1
+//	+7  DRM  (2 LE)  directory entries - 1
+//	+9  AL0  (1)     directory allocation byte 0
+//	+10 AL1  (1)     directory allocation byte 1
+//	+11 CKS  (2 LE)  checksum vector size
+//	+13 OFF  (2 LE)  reserved track count
 func (b *BDOS) fnGetDiskParams() {
-	b.setReturnWord(0)
+	drv := b.drives[b.drive]
+	if drv == nil {
+		b.setReturnWord(0)
+		return
+	}
+	p := drv.Params
+	a := bios.AddrDPB
+	b.mem.Write16(a+0, uint16(p.SPT))
+	b.mem.Write(a+2, byte(p.BSH))
+	b.mem.Write(a+3, byte(p.BLM))
+	b.mem.Write(a+4, byte(p.EXM))
+	b.mem.Write16(a+5, uint16(p.DSM))
+	b.mem.Write16(a+7, uint16(p.DRM))
+	b.mem.Write(a+9, p.AL0)
+	b.mem.Write(a+10, p.AL1)
+	b.mem.Write16(a+11, uint16(p.CKS))
+	b.mem.Write16(a+13, uint16(p.OFF))
+	b.setReturnWord(a)
 }
 
 // fn32: Set/Get User Code.

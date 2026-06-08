@@ -51,7 +51,8 @@ const (
 	AddrIOByte   = uint16(0x0003)
 	AddrDrivUser = uint16(0x0004)
 	AddrDMA      = uint16(0x0080)
-	AddrBIOSBase = uint16(0xE000) // BIOS jump table
+	AddrBIOSBase = uint16(0xE000) // BIOS jump table (17 entries × 3 bytes = 51 bytes)
+	AddrDPB      = uint16(0xE040) // Disk Parameter Block written by BDOS fn31
 )
 
 // Handlers holds all BIOS callback functions provided by the caller.
