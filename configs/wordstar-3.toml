@@ -1,0 +1,11 @@
+machine = "osborne-1a"
+
+[drives.a]
+type     = "td0"
+path     = "disks/OS1SYSD.TD0"
+readonly = true
+
+[drives.b]
+type     = "td0"
+path     = "disks/td0/os1wrdst.td0"
+readonly = true

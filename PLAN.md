@@ -127,14 +127,22 @@ forcing-function for finding emulation bugs.
   (DIR on the Osborne Executive system disk). Five B.2 titles are
   scaffolded as SKIPs.
 - [ ] **B.2** Initial titles:
-  - WordStar 3.x (editor primitive)
-  - Turbo Pascal 3.x (compiler primitive)
-  - dBase II (database — already partially confirmed via mounted DD
-    disk)
-  - MBASIC (BASIC interpreter)
-  - SUBMIT.COM (batch / script)
-  - Microsoft Basic Compiler
-  - Z80 macro assembler (M80/L80)
+  - [x] MBASIC 5.21 (BASIC interpreter) — `PRINT 2+2 → 4`, `SYSTEM` warm-boots
+  - [x] WordStar 2.26 (editor primitive) — opening menu reachable,
+    `X` exits cleanly to CCP
+  - [x] dBase II (database) — launch + date prompt, allow_timeout (no
+    clean exit path from EOF, banner check)
+  - [ ] Turbo Pascal 3.x (compiler primitive) — no image yet
+  - [ ] SUBMIT.COM (batch / script) — needs `SUBMIT.COM` + `TEST.SUB`
+  - [ ] Microsoft Basic Compiler — no image yet
+  - [ ] Z80 macro assembler (M80/L80) — no image yet
+
+  Side effect found and fixed in B.2: non-TTY stdin path used a
+  `bufio.Reader` that pre-fetched the whole pipe, starving subsequent
+  raw `fn 1` reads (e.g. MBASIC). Replaced with byte-at-a-time
+  `os.Stdin.Read` (`bdos/console.go readStdinByte`). CCP readLine now
+  also accepts bare `\r` as line-end so CRLF-piped input works.
+  Validation harness auto-converts `\n` → `\r\n` in test input.
 - [ ] **B.3** For each failure mode discovered, file a TODO under
   Phase A (BDOS), Phase C (video), or Phase D (hardware ports).
 

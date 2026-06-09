@@ -36,13 +36,19 @@ type Case struct {
 	StripANSI  bool     `toml:"strip_ansi"`
 	Contains   []string `toml:"contains"`
 	SkipReason string   `toml:"skip"`
+	RawInput   bool     `toml:"raw_input"`     // skip auto \n → \r\n
+	AllowTimeout bool   `toml:"allow_timeout"` // treat timeout as soft (still diff captured output)
 
 	specPath string
 }
 
 // ansiRE matches CSI sequences (ESC [ ... letter), simple ESC sequences,
 // and bare CR; the harness preserves \n so line structure stays diff-able.
-var ansiRE = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-Za-z]|\x1b[=>78HM]|\r")
+// Strip CSI sequences, charset designators, two-byte ESC commands, single-
+// char ESC commands (ESC + any uppercase letter — covers things like
+// ESC S / ESC D / ESC = / ESC ) that period CP/M apps spray everywhere),
+// and bare CR (so line structure stays diff-able).
+var ansiRE = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-Za-z]|\x1b[A-Z=>?78]|\r")
 
 func stripANSI(b []byte) []byte {
 	return ansiRE.ReplaceAll(b, nil)
@@ -90,14 +96,23 @@ func runCase(binary string, c *Case) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(c.TimeoutSec)*time.Second)
 	defer cancel()
 
+	input := c.Input
+	if !c.RawInput {
+		// CP/M apps expect CR line ends; normalize bare \n → \r\n. CCP
+		// accepts either, MBASIC etc. need \r.
+		input = strings.ReplaceAll(strings.ReplaceAll(input, "\r\n", "\n"), "\n", "\r\n")
+	}
 	cmd := exec.CommandContext(ctx, binary, "-config", c.Config)
-	cmd.Stdin = strings.NewReader(c.Input)
+	cmd.Stdin = strings.NewReader(input)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 
 	err := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
+		if c.AllowTimeout {
+			return out.Bytes(), nil
+		}
 		return out.Bytes(), fmt.Errorf("timeout after %ds", c.TimeoutSec)
 	}
 	// CCP exits 0 on EOF; -run path exits 0 on HLT. Non-zero is a real failure.

@@ -1,7 +1,6 @@
 name        = "wordstar-3"
 config      = "configs/wordstar-3.toml"
-input       = "WS\nX\n"
-timeout_sec = 15
+input       = "B:\nWS\nX\n"
+timeout_sec = 10
 strip_ansi  = true
-contains    = ["WORDSTAR"]
-skip        = "needs WordStar 3.x disk image (see PLAN.md B.2)"
+contains    = ["MicroPro WordStar", "MicroPro International"]

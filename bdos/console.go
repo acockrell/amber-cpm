@@ -1,7 +1,6 @@
 package bdos
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 
@@ -17,7 +16,10 @@ var globalInputRouter *InputRouter
 // SetInputRouter wires the goroutine-based stdin reader into the BDOS console.
 func SetInputRouter(r *InputRouter) { globalInputRouter = r }
 
-var stdinReader = bufio.NewReader(os.Stdin)
+// All non-TTY stdin reads go through os.Stdin one byte at a time so that
+// programs invoked from the CCP (e.g. MBASIC) see the bytes that were
+// piped after the CCP command. A buffered reader would pre-fetch the
+// whole pipe and starve subsequent raw consumers.
 
 // fn0: System Reset — warm boot.
 func (b *BDOS) fnSysReset() { b.warmBoot() }
@@ -180,8 +182,8 @@ func (b *BDOS) pollChar() (byte, bool) {
 		return 0, false
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		ch, err := stdinReader.ReadByte()
-		if err != nil {
+		ch, ok := readStdinByte()
+		if !ok {
 			return 0, false
 		}
 		pendingChar = ch
@@ -189,6 +191,19 @@ func (b *BDOS) pollChar() (byte, bool) {
 		return ch, true
 	}
 	return 0, false
+}
+
+// readStdinByte reads exactly one byte from os.Stdin, no buffering.
+// Returns false on EOF or error. Shared by pollChar and readLineClassic
+// so a single source of truth feeds every consumer.
+func readStdinByte() (byte, bool) {
+	buf := [1]byte{}
+	n, err := os.Stdin.Read(buf[:])
+	if n == 0 || err != nil {
+		stdinEOF = true
+		return 0, false
+	}
+	return buf[0], true
 }
 
 // readLine reads a line with basic editing support (backspace, Ctrl-C, Ctrl-X).
@@ -229,18 +244,18 @@ func (b *BDOS) readLine(maxLen int) []byte {
 // readLineClassic is the original non-goroutine readLine for non-TTY/pipe input.
 func (b *BDOS) readLineClassic(maxLen int) []byte {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		line, err := stdinReader.ReadBytes('\n')
-		if len(line) > 0 && line[len(line)-1] == '\n' {
-			line = line[:len(line)-1]
-		}
-		if len(line) > 0 && line[len(line)-1] == '\r' {
-			line = line[:len(line)-1]
-		}
-		if len(line) > maxLen {
-			line = line[:maxLen]
-		}
-		if err != nil {
-			stdinEOF = true
+		var line []byte
+		for {
+			ch, ok := readStdinByte()
+			if !ok {
+				break
+			}
+			if ch == '\r' || ch == '\n' {
+				break
+			}
+			if len(line) < maxLen {
+				line = append(line, ch)
+			}
 		}
 		consoleWrite("\r\n")
 		return line
