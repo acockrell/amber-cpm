@@ -96,10 +96,15 @@ audited.
   Verified by `TestFn7Fn8PersonalitySplit` (`bdos/personality_test.go`)
   which pins both the table-pointer distinction and the behavioural
   diff on fn 8 (2.2 returns A=0, 3.0 returns A=0xFF).
-- [ ] **A.3** Extend `bdos/` unit tests to cover the 2.2 personality
-  in isolation (most current tests don't pin a version).
-- [ ] **A.4** Add a `-trace` filter for "2.2 only" so we can spot
-  CP/M 3-only calls leaking into 2.2 mode.
+- [x] **A.3** Added `bdos/personality_cpm22_test.go` pinning 2.2-
+  personality behaviour: every CP/M 3-only fn (38, 39, 41–48, 49, 50,
+  59, 60, 98–112, 152) hits the sentinel; every canonical 2.2 spec fn
+  (0–37 + 40) has a non-nil handler in the table; fns 0, 24, 25, 26,
+  32, 37 covered with focused dispatch-level tests.
+- [x] **A.4** Personality-leak warning ("BDOS: fn N not available in
+  2.2 mode") now gated on `BDOS.Trace`. Production runs are quiet;
+  `-trace` doubles as the leak detector. Wired in
+  `bdos/personality.go notImplemented`.
 
 Exit: running WordStar, Turbo Pascal, dBase II, MBASIC, SUBMIT on a
 configured Osborne 1A profile produces correct output.

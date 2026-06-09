@@ -32,9 +32,16 @@ type Personality struct {
 // notImplemented is the fallback for fn numbers absent from the active
 // personality's dispatch table. Period software detects "not available"
 // from the sentinel and either skips the call or shows a clean error.
+//
+// The warning fires only when Trace is on so production runs are quiet
+// — a program that probes for CP/M 3 extensions (e.g. some 2.2-and-3.0
+// dual-target utilities) is normal and shouldn't spam stderr. Phase A.4
+// of PLAN.md: -trace doubles as the personality-leak detector.
 func (b *BDOS) notImplemented(fn int) {
-	fmt.Fprintf(os.Stderr, "BDOS: fn %d not available in %s mode (DE=%04X)\n",
-		fn, b.personality.Name, b.cpu.DE())
+	if b.Trace {
+		fmt.Fprintf(os.Stderr, "BDOS: fn %d not available in %s mode (DE=%04X)\n",
+			fn, b.personality.Name, b.cpu.DE())
+	}
 	b.cpu.A = 0xFF
 	b.cpu.L = 0xFF
 	b.cpu.SetHL(0xFFFF)
