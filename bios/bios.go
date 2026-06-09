@@ -131,17 +131,6 @@ func installTraps(mem *memory.Memory, biosBase uint16) {
 	mem.Write(0x0007, 0xC9)
 }
 
-// InstallBDOSJump replaces the CALL-5 OUT trap at 0x0005 with a JP to
-// the disk-resident BDOS entry. Used by the real-disk boot path: once
-// CCP+BDOS is loaded from disk, CP/M syscalls go to the on-disk BDOS,
-// not the integrated Go BDOS. BIOS calls continue to trap via the
-// jump table installed by InitWith.
-func InstallBDOSJump(mem *memory.Memory, bdosEntry uint16) {
-	mem.Write(0x0005, 0xC3) // JP nn
-	mem.Write(0x0006, byte(bdosEntry))
-	mem.Write(0x0007, byte(bdosEntry>>8))
-}
-
 // BIOSEntry returns the address of a BIOS entry point by index (0=BOOT, 1=WBOOT, …).
 func BIOSEntry(idx int) uint16 {
 	return AddrBIOSBase + uint16(idx)*3

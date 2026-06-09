@@ -1,261 +1,181 @@
-# Osborne 1A Support — Implementation Plan
+# Amber roadmap — HLE-first
 
-Add support for the Osborne 1A: same Z80 @ 4 MHz, 64 KB RAM as the
-Osborne 1, plus double-density 5.25" floppies (185 KB SSDD on top of
-the original 90 KB SSSD) and a ScreenPak adapter for an 80×24 external
-monitor. Shipped with CP/M 2.2 — no banked memory, so CP/M 3 was never
-offered on this machine.
+## Direction
 
-Amber today is strictly CP/M 3: reads Osborne 1 SSSD disks (geometry
-in `disk/known_dpb.go`), always runs its own integrated CP/M 3 BDOS at
-0x0005, returns 0x31 from BDOS fn 12. `--boot` is a stub.
+Amber is a **high-level-emulation (HLE) CP/M environment**: amber's Z80
+core runs period software, but the CCP/BDOS are implemented in Go and
+disks are mounted as images. We do *not* boot the disk's own CCP+BDOS;
+that path is deferred indefinitely. See "Native disk boot (deferred)"
+at the bottom for why.
 
-Scope picked: machine profile + DD disks + CP/M 2.2 personality +
-working `--boot` that loads a real Osborne 1 CP/M 2.2 system disk.
-ScreenPak defaults to 80 cols. User has period `.imd`/`.td0` images to
-validate against.
+Goal: emulate a CP/M 2.2 or 3.0 machine with high fidelity, mount real
+period disk images, and run real period software cleanly.
 
-Each task below is sized to be a single commit. Tasks are independent
-unless a prerequisite is called out. The order is suggested, not
-mandatory — within a phase you can land tasks in any order that keeps
-the build green.
+Phases 1, 2, and 4 (Osborne 1A profile + DD geometry + CP/M 2.2
+personality + version sentinel + STAT verification) are done. The
+rest of this file lays out what's next, in priority order.
 
 ---
 
-## Phase 1 — Profile + DD geometry
+## Phase A — CP/M 2.2 gap audit
 
-Goal: amber recognises `osborne-1a`, mounts SSDD Osborne floppies,
-runs well-behaved CP/M 2.2 `.COM` files via amber's existing CP/M 3
-BDOS (calls 0–40 are identical in 2.2 and 3.0).
+Goal: confirm BDOS fns 0–39 behave bit-for-bit like real CP/M 2.2 when
+the active personality is 2.2. Today we have the fn≥40 sentinel and the
+fn 12 version byte, but subtle differences in extent handling,
+allocation, search-mask semantics, and console editing have not been
+audited.
 
-- [ ] **1.1** Add `osborne-1a` machine profile to `config/machines.go`
-  (4 MHz, 80 cols, 24 rows, adm3a). Update profile lookup tests if
-  any.
-- [ ] **1.2** Add Osborne 1A DD entry to `disk/known_dpb.go`.
-  Validate geometry, block size, reserved-track count and skew
-  against a user-supplied `.imd`/`.td0` before committing. Add a unit
-  test that asserts the entry is selected for the matching geometry.
-- [ ] **1.3** Update `README.md` machines table + `CLAUDE.md` if it
-  mentions the supported set.
-- [ ] **1.4** Sample `osborne1a.toml` config in the repo root, mirroring
-  the existing `osborne.toml`.
+- [ ] **A.1** Inventory BDOS calls used by representative 2.2 software
+  (WordStar, Turbo Pascal, dBase II, MBASIC, SUBMIT). Diff against
+  the calls our Go BDOS handles.
+- [ ] **A.2** For each gap, decide: implement, no-op, or document.
+- [ ] **A.3** Extend `bdos/` unit tests to cover the 2.2 personality
+  in isolation (most current tests don't pin a version).
+- [ ] **A.4** Add a `-trace` filter for "2.2 only" so we can spot
+  CP/M 3-only calls leaking into 2.2 mode.
 
-Phase exit: `./amber -config osborne1a.toml` boots; mounting the
-user's Osborne 1A DD image on A shows a clean `DIR`; existing Osborne
-1 SSSD path unaffected.
+Exit: running WordStar, Turbo Pascal, dBase II, MBASIC, SUBMIT on a
+configured Osborne 1A profile produces correct output.
 
 ---
 
-## Phase 2 — CP/M 2.2 personality
+## Phase B — Period software validation matrix
 
-Goal: amber's existing CP/M 3 BDOS impersonates CP/M 2.2 when
-configured. Independent of Phase 3 — useful on its own for running 2.2
-binaries that probe the version byte.
+Goal: keep a known-good list of period software that runs cleanly,
+and a known-broken list with notes. This is the single best
+forcing-function for finding emulation bugs.
 
-- [ ] **2.1** Add `CPMVersion` field to `MachineProfile` in
-  `config/machines.go` (default `"3.0"`); plumb through TOML parsing.
-  No behavior change yet — just the config surface.
-- [ ] **2.2** `bdos/console.go fnReturnVersion`: return `0x22` when
-  the active config is 2.2. Unit test both branches.
-- [ ] **2.3** `bdos/bdos.go` dispatch: when 2.2 mode is active, return
-  the CP/M 2.2 "function not implemented" sentinel (A=0xFF,
-  BA=0xFFFF) for calls ≥ 40 and the 60 / 98 / 100–110 extensions.
-  Unit test that a 2.2-configured BDOS rejects fn 50 while a 3.0
-  config still services it.
-- [ ] **2.4** `ui/splash.go` + `ui/statusbar.go` display `CP/M 2.2`
-  when configured.
+- [ ] **B.1** Validation harness: a `cmd/validate` (or `make
+  validate`) that runs each title against a mounted disk image,
+  scripts a small workflow, and diffs stdout against an expected
+  snapshot. Use the existing `-run` and hostfs drive types.
+- [ ] **B.2** Initial titles:
+  - WordStar 3.x (editor primitive)
+  - Turbo Pascal 3.x (compiler primitive)
+  - dBase II (database — already partially confirmed via mounted DD
+    disk)
+  - MBASIC (BASIC interpreter)
+  - SUBMIT.COM (batch / script)
+  - Microsoft Basic Compiler
+  - Z80 macro assembler (M80/L80)
+- [ ] **B.3** For each failure mode discovered, file a TODO under
+  Phase A (BDOS), Phase C (video), or Phase D (hardware ports).
 
-Phase exit: a CP/M 2.2 program that calls fn 12 sees `0x22`; one that
-calls fn 50+ gets `0xFF`; existing CP/M 3 test suite unchanged.
-
----
-
-## Phase 3 — Boot real Osborne 1 system disk
-
-Goal: `./amber -boot A:` loads CCP+BDOS from the disk's reserved
-tracks and runs disk-resident CP/M 2.2 on the Z80 core. Disk's BDOS
-runs natively; only BIOS calls trap to Go.
-
-Phase 3 is bigger than 1 and 2 combined. Break it as follows; each
-step keeps existing tests green and leaves the boot path either
-stubbed (as it is today) or working incrementally for one well-tested
-case.
-
-### 3.A — Infrastructure (no user-visible change)
-
-- [ ] **3.1** Refactor `bios/` dispatch to support multiple
-  personalities. Today there's a single CP/M 3 dispatch table; extract
-  a `Personality` interface (Dispatch, JumpTable, EntryAddr). Wire
-  existing code as the `cpm3` implementation. Pure refactor — no
-  behavior change, no new files used at runtime yet.
-- [ ] **3.2** New file `bios/cpm22.go` with the empty CP/M 2.2
-  personality skeleton: the 17-entry jump table layout
-  (COLDBOOT, WBOOT, CONST, CONIN, CONOUT, LIST, PUNCH, READER,
-  HOME, SELDSK, SETTRK, SETSEC, SETDMA, READ, WRITE, LISTST,
-  SECTRAN), each entry a Go stub that returns "unimplemented". Not
-  yet selectable from config.
-- [ ] **3.3** `disk/fs.go` (or new `disk/sysarea.go`): helper to read
-  raw reserved-track bytes by absolute (track, sector), bypassing the
-  extent-based file layer. Unit test against a known SSSD image.
-
-### 3.B — BIOS personality implementation
-
-- [ ] **3.4** Implement console group in `bios/cpm22.go`: CONST,
-  CONIN, CONOUT, routed through the existing `bdos/input.go
-  InputRouter` and stdout writer. Implement LIST/PUNCH/READER as
-  no-ops with status flags. Unit-tested where possible; manually
-  testable by jumping to a tiny test ROM that just echoes chars.
-- [ ] **3.5** Implement disk group in `bios/cpm22.go`: HOME, SELDSK,
-  SETTRK, SETSEC, SETDMA, READ, WRITE, SECTRAN. Route through the
-  existing `disk.FS` layer; SECTRAN delegates to `FS.physAddress` so
-  skew tables stay in one place. Unit test READ against a fixture
-  image.
-
-### 3.C — Boot path
-
-- [x] **3.6** `main.go bootFromDisk`: framework wired. Loads system
-  image, installs CP/M 2.2 personality, swaps the CALL-5 trap for a
-  JP to the on-disk BDOS, jumps to cold entry. Gated on
-  `cpm_version = "2.2"` + populated `MachineProfile.SystemImage`.
-  **Open**: canonical Osborne 1A addresses still wrong — empirical
-  dump of a real disk shows CCP cold entry at 0xCE5C/0xCE58 (so
-  CBASE = 0xCE00, BDOS = 0xD606, BIOS likely 0xE400 not 0xEF00) and
-  track 0 sector 3 contains port-I/O code suggesting skew is also
-  involved. Needs Osborne 1A BIOS ROM disassembly + DD-format skew
-  table before -boot can complete a real boot. Tracking as 3.6a.
-- [ ] **3.7** Implement WBOOT (warm boot): re-read CCP from disk each
-  time, as real CP/M does. Required for `CTRL-C` in a program to
-  return cleanly to the period CCP.
-- [ ] **3.8** `-boot A` CLI flag wiring + `BootDrive` config field.
-  Parse, validate, surface in `--help`.
-
-### 3.D — UX + polish
-
-- [ ] **3.9** Splash and operator console show "Booting from A:" and,
-  once running, the BIOS version string read from disk if present.
-- [ ] **3.10** Document the boot flow in `CLAUDE.md`; add a "Boot a
-  real CP/M 2.2 system disk" section to `README.md`.
-
-### 3.D.1 — 3.6a: Osborne 1A boot-layout investigation
-
-- [ ] **3.6a** Disassemble `reference/Osborne-1/os1-144.rom` (the
-  Osborne 1A BIOS v1.44, 4 KB — also used by late-model Osborne 1). Find the cold-boot loader's sector
-  read sequence, target RAM addresses for CCP/BDOS, the BIOS jump
-  table base, and the sector skew used. Update
-  `osborne-1` / `osborne-1a` machine profiles with the authoritative
-  values and add the Osborne 1A DD skew table to
-  `disk/known_dpb.go`. Verify `-boot a` prints the period 2.2 banner.
-
-### 3.E — Deferred until Phase 3 is working
-
-- [ ] **3.11** Generalise to other machines whose system disks the
-  mechanism can boot (Executive CP/M 3 system disks, Kaypro CP/M 2.2,
-  TRS-80 Model 4). Re-plan when 3.10 is done.
-
-Phase 3 exit: `./amber -boot A: -config osborne1a.toml` with the
-user's real Osborne 1 system disk prints the period CP/M 2.2 banner
-and runs DIR/STAT/PIP/etc. CP/M 3 path unchanged.
+Exit: 5+ titles in known-good with reproducible test scripts.
 
 ---
 
-## Out of scope
+## Phase C — Memory-mapped video (Osborne 1/1A)
 
-- Banked-memory CP/M 3 on Osborne 1A. The machine doesn't have banked
-  RAM. (Executive banking is now Phase 5.)
-- Emulating Osborne 1 hardware port-level I/O (6821 PIA, modem,
-  keyboard scanner). The Go-backed BIOS substitution in Phase 3
-  sidesteps this.
-- IMD/TD0 write-back (separate known limitation in CLAUDE.md).
+Goal: programs that bypass BIOS CONOUT and write directly to the
+Osborne 1's video RAM at 0xF000–0xFFFF currently produce no visible
+output. Several period games and graphical apps need this.
 
----
+- [ ] **C.1** Detect writes to the Osborne video region in
+  `memory.Memory` (or via a small write-hook layer).
+- [ ] **C.2** Translate each video-RAM byte to a character cell update
+  via the ScreenPak/Osborne 1A font in
+  `reference/Osborne-1/os1vid80.rom`. Reuse the existing 80-col
+  rendering path in `bdos/console.go`.
+- [ ] **C.3** Throttle updates so a tight write loop doesn't flood the
+  terminal — coalesce on next scheduling tick.
+- [ ] **C.4** Tests: write a fixture program that pokes a known
+  pattern into video RAM; assert the rendered output matches.
 
-## Phase 4 — CP/M 2.2 Personality Mode
-
-Goal: Allow amber to act as a native CP/M 2.2 environment via High-Level Emulation (HLE) without requiring a real system disk. This is useful for running legacy software on machines that don't support (or don't need) the full CP/M 3.0 banked environment.
-
-- [ ] **4.1** Add `CPMVersion` (string or enum) to `MachineProfile` in `config/machines.go`. Default to `"3.0"`.
-- [ ] **4.2** Initialize `BDOS.Version` from the machine profile during startup.
-- [ ] **4.3** Update `BDOS.fnReturnVersion` (Function 12) to return `0x0022` when in 2.2 mode (instead of `0x0031`).
-- [ ] **4.4** Enforce memory constraints: in 2.2 mode, disable bank-switching BIOS calls (`SELMEM`, `SETBNK`) and ensure the BDOS pointer at `0x0006` reflects a non-banked 64KB map.
-- [ ] **4.5** Call Filtering: Ensure extended CP/M 3.0 functions (Fn 44+) return a standard error (`0xFF` in `A`) or a safe no-op when the personality is set to 2.2.
-- [ ] **4.6** Verification: Boot with an Osborne 1A profile and confirm that `STAT.COM` (2.2 version) and other legacy utilities correctly identify the OS.
+Exit: a `.COM` that paints to video RAM (test fixture or period app)
+displays correctly.
 
 ---
 
-## Phase 5 — Banked memory on Osborne Executive
+## Phase D — Hardware port emulation pass
 
-Goal: actually wire `memory/banks.go` and the BIOS `SELMEM`/`SETBNK`
-port handlers so the Executive's CP/M 3 personality is no longer
-silently unbanked. Today `Banks` exists, the BIOS exposes ports 0x13
-and 0x14, but `main.go` never instantiates banks — every profile runs
-against a single 64 KB linear `memory.Memory`. Most CP/M 3 apps don't
-care (BDOS is High-Level Emulated in Go) but anything that actually
-calls SELMEM/SETBNK, uses BDOS fn 50 with cross-bank args, or assumes
-a banked OS image silently degrades.
+Goal: period software that probes the Osborne 1's actual ports (6821
+PIA at 0x00–0x07, modem UART, keyboard scanner, video addressing)
+currently reads junk. Decide which ports to emulate vs. which to leave
+returning sentinel values.
 
-Split into a contained "cheap" layer (5.A) and a "full" layer (5.B)
-that's only worth doing once Phase 3 boots a real period system disk.
+- [ ] **D.1** Catalog every IN/OUT amber currently sees from period
+  software (capture via `-trace` running representative titles from
+  Phase B).
+- [ ] **D.2** For each port: decide passthrough/stub/document.
+  Critical ports get real implementations; others return
+  0xFF/sentinel.
+- [ ] **D.3** Add a profile-specific port table so non-Osborne
+  machines don't inherit Osborne port assignments.
+
+Exit: no surprise port reads logged when running the Phase B titles.
+
+---
+
+## Phase E — Banked CP/M 3 on Osborne Executive
+
+(Previously Phase 5.) Wire `memory/banks.go` for the Executive's CP/M
+3 personality so apps that call SELMEM/SETBNK don't silently degrade.
+Detailed task list lives below for reference.
 
 ### 5.A — Wire banks behind the existing Memory (HLE BDOS stays in Go)
 
-- [ ] **5.1** Decide the type shape: either grow `memory.Memory` to
+- [ ] **E.1** Decide the type shape: either grow `memory.Memory` to
   embed `Banks` (active=0 by default) or introduce a `MemoryBus`
   interface implemented by both. Goal: every existing call site
-  (`bdos.New`, `bios.Init`, `runCOM`, `bootFromDisk`, `ccp`) keeps
-  compiling. Document the choice in a one-line comment in
-  `memory/memory.go`.
-- [ ] **5.2** Plumb the bus through to the amber-z80 Read/Write
+  keeps compiling. Document the choice in `memory/memory.go`.
+- [ ] **E.2** Plumb the bus through to the amber-z80 Read/Write
   callbacks so a bank switch redirects CPU memory access atomically.
-  Add a unit test that flips active bank mid-instruction and confirms
-  the next fetch reads the new bank.
-- [ ] **5.3** Gate bank wiring on `MachineProfile.Banked` (new bool,
-  default false; true for `osborne-executive`). Non-banked profiles
-  keep today's flat layout — no behavior change for Osborne 1, 1A,
-  Kaypro, TRS-80, generic.
-- [ ] **5.4** Hook BIOS `SELMEM`/`SETBNK` handlers in `main.go` to
-  `Banks.Select`. Today both fields are `nil` in `bios.Handlers`.
-- [ ] **5.5** Call `Banks.SyncCommon` after `installTraps` and
+- [ ] **E.3** Gate bank wiring on `MachineProfile.Banked` (new bool,
+  default false; true for `osborne-executive`).
+- [ ] **E.4** Hook BIOS `SELMEM`/`SETBNK` handlers in `main.go` to
+  `Banks.Select`.
+- [ ] **E.5** Call `Banks.SyncCommon` after `installTraps` and
   `installBIOSTable` so the page-0 JP/OUT-trap exists in every bank.
-  Unit test: trap at 0x0005 reachable from bank 1.
-- [ ] **5.6** BDOS fn 50 (move with bank args): honour the
-  source/destination bank fields instead of treating both as the
-  active bank. Unit test cross-bank copy.
-- [ ] **5.7** Sector DMA: snapshot the bank that was active when the
-  read was issued; write the sector into that bank even if the app
-  banks while waiting. Unit test by switching banks between
-  `setDMA` and the BIOS READ completion.
+- [ ] **E.6** BDOS fn 50 (move with bank args): honour the
+  source/destination bank fields.
+- [ ] **E.7** Sector DMA: snapshot the bank that was active when the
+  read was issued; write the sector into that bank.
 
-Phase 5.A exit: Executive boots its HLE CP/M 3 with banks live but
-unused by most apps; a synthetic test program that calls SELMEM and
-peeks the other bank sees the expected contents; existing test suite
-green; non-Executive profiles bit-identical.
+Exit: Executive boots HLE CP/M 3 with banks live; a synthetic test
+program calling SELMEM and peeking the other bank sees expected
+contents; non-Executive profiles bit-identical.
 
-### 5.B — Boot the disk's real banked BDOS (couples to Phase 3)
+---
 
-Only worth landing once Phase 3 can load CCP+BDOS from a real
-Executive CP/M 3.1 system disk.
+## Native disk boot (deferred)
 
-- [ ] **5.8** Disk loader places the on-disk BDOS image in bank 1 at
-  its canonical OS RSX address (derived from the disk's reserved
-  tracks + the Executive BIOS layout).
-- [ ] **5.9** Disable the integrated-BDOS OUT-trap at 0x0005 when
-  booting a real system disk (or only trap when active bank == 0 and
-  a runtime flag says HLE is on). The disk's BDOS runs natively; only
-  BIOS calls trap to Go.
-- [ ] **5.10** SELMEM/SETBNK become true bank switches that also
-  coherently move interrupt frames and DMA targets — verify against a
-  period Executive `.imd` that exercises banking.
-- [ ] **5.11** Splash + operator console show "Banked" once active.
+Earlier drafts of this plan included a multi-phase effort to load the
+disk's own CCP+BDOS from reserved tracks and run them natively against
+a CP/M 2.2 BIOS personality (the old Phase 3). That work was prototyped
+to the point of booting an Osborne 1A DD system disk into a working
+prompt, but the per-machine cold-loader / DPH / WBOOT / DPB plumbing
+turned into a research project per disk format, with marginal payoff
+over HLE for our goal of "run period software."
 
-Phase 5.B exit: `./amber -boot A: -config osborne-executive.toml`
-with a real CP/M 3.1 system disk runs the period banked BDOS and
-period utilities (`SHOW`, `RMAC`, etc.) report the banked memory
-correctly.
+What we keep from that prototype:
+- The `bios.Personality` interface and the `CPM22` personality
+  (`bios/cpm22.go`) — both are useful for HLE 2.2-mode wiring even
+  though they're not currently selected at runtime.
+- `bios.NewCPM3At` / `bios.NewCPM22At` (parameterised BIOS base) —
+  trivial overhead, sets up Phase E's bus-aware BIOS install.
+- `bios/diskio.go logicalToPhysical` — correct behaviour for any BIOS
+  READ/WRITE call regardless of HLE vs. disk-resident BDOS.
+- `disk/sysarea.go` — small utility, no harm keeping.
 
-### Out of scope for Phase 5
+What we explicitly drop:
+- `MachineProfile.SystemImage` / `BIOSBase`.
+- `bios/cpm22dph.go` and `DiskIO.SetDPHs`.
+- `bios.InstallBDOSJump`.
+- The CCP+BDOS image loader / WBOOT stub / 0x0005 trap swap in
+  `main.go bootFromDisk`.
 
-- Banked CP/M 3 on Osborne 1 / Osborne 1A / Kaypro / TRS-80. None of
-  these machines had banked RAM in their stock configuration.
-- Multi-bank common areas larger than page 0. Executive's layout is
-  single-page-common; revisit only if a target machine needs more.
+`-boot` remains as a recognised flag that errors out pointing the user
+at HLE mode (mount the same `.imd`/`.td0` as a drive in the TOML config).
+If we ever revive the work, the bones above are still in the tree.
 
+---
+
+## Out of scope (durable)
+
+- IMD/TD0 write-back. Read-only image support is enough for our
+  purposes; period authoring is done with hostfs drives.
+- Hardware-level interrupt emulation beyond what CP/M needs. Period
+  CP/M doesn't depend on accurate IM 2 vector behaviour at the
+  application level.
+- Sound, modem, serial output beyond stub-completion.

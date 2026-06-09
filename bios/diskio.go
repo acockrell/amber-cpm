@@ -21,29 +21,7 @@ type DiskIO struct {
 
 	// Sector translation tables — nil means no translation
 	secTrans [16][]int
-
-	// dphAddr[i] is the Disk Parameter Header address SELDSK returns for
-	// drive i. Zero means "use a non-zero placeholder" (HLE mode where
-	// the integrated Go BDOS doesn't dereference the DPH).
-	dphAddr [16]uint16
 }
-
-// SetDPHs configures the DPH address SELDSK returns for each drive,
-// from the DPH layout installed by InstallCPM22DPH. Used by the
-// real-disk boot path so the disk's BDOS can find the DPB/DIRBUF/etc.
-func (d *DiskIO) SetDPHs(addrs map[int]uint16) {
-	for i := 0; i < 16; i++ {
-		d.dphAddr[i] = 0
-	}
-	for idx, addr := range addrs {
-		if idx >= 0 && idx < 16 {
-			d.dphAddr[idx] = addr
-		}
-	}
-}
-
-// Drives returns the mounted drives by index. Indices with no drive are nil.
-func (d *DiskIO) Drives() [16]*disk.Drive { return d.drives }
 
 // NewDiskIO creates a DiskIO instance.
 func NewDiskIO(mem *memory.Memory) *DiskIO {
@@ -86,11 +64,9 @@ func (d *DiskIO) seldsk(driveIdx, flags int) uint16 {
 		return 0 // 0 = error: drive not available
 	}
 	d.drive = driveIdx
-	if d.dphAddr[driveIdx] != 0 {
-		return d.dphAddr[driveIdx]
-	}
-	// HLE mode (integrated Go BDOS): the BDOS never dereferences this,
-	// so any non-zero placeholder is fine.
+	// HLE BDOS never dereferences the DPH pointer, so a non-zero
+	// placeholder is sufficient. A native-disk boot path would need
+	// real DPHs built from each drive's DPB.
 	return 0x0100
 }
 

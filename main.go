@@ -184,116 +184,16 @@ func runCOM(z80 *z80.CPU, mem *memory.Memory, path string) {
 	}
 }
 
-// bootFromDisk boots from a period system disk on the given drive. It
-// loads the on-disk CCP+BDOS image into RAM at the machine's canonical
-// CBASE, installs the CP/M 2.2 BIOS jump table at the machine's BIOS
-// base, replaces the integrated-BDOS CALL-5 OUT trap with a JP to the
-// disk-resident BDOS entry, and jumps to the CCP cold start. From that
-// point on the disk's BDOS services syscalls natively; only BIOS calls
-// trap into Go.
-//
-// Only CP/M 2.2 machines with a populated MachineProfile.SystemImage
-// are supported. Phase 3.6 of PLAN.md.
-func bootFromDisk(z80 *z80.CPU, mem *memory.Memory, diskIO *bios.DiskIO, driveIdx int, cfg *config.Config, h bios.Handlers) {
-	if cfg.CPMVersion != "2.2" {
-		log.Fatalf("boot: -boot requires cpm_version=\"2.2\" (got %q)", cfg.CPMVersion)
-	}
-	profile, ok := config.GetMachine(cfg.Machine)
-	if !ok {
-		log.Fatalf("boot: unknown machine %q", cfg.Machine)
-	}
-	si := profile.SystemImage
-	if si.Size == 0 {
-		log.Fatalf("boot: machine %q has no SystemImage layout (system disk boot not yet wired)", cfg.Machine)
-	}
-	drv := diskIO.Drive(driveIdx)
-	if drv == nil {
-		log.Fatalf("boot: drive %c not mounted", 'A'+driveIdx)
-	}
-
-	image, err := loadSystemImage(drv, si)
-	if err != nil {
-		log.Fatalf("boot: %v", err)
-	}
-	mem.Load(si.LoadAddr, image)
-
-	// Install the CP/M 2.2 BIOS personality at the machine's BIOS base.
-	bios.InitWith(bios.NewCPM22At(profile.BIOSBase), mem, z80, h)
-	// Lay out per-drive DPH/DPB/ALV/CSV so the disk's BDOS can find the
-	// disk geometry it expects.
-	dphs := bios.InstallCPM22DPH(mem, profile.BIOSBase, diskIO.Drives())
-	diskIO.SetDPHs(dphs)
-	// The Osborne cold loader JPs to BIOS BOOT once CCP+BDOS is in RAM.
-	// On real hardware BIOS BOOT inits hardware then JPs to CCP cold
-	// entry. The HLE BIOS has no hardware to init, so make BIOS BOOT
-	// and WBOOT direct JP-to-CBASE — bypassing the OUT trap that would
-	// otherwise fire the integrated CCP's WarmBoot (which halts the CPU
-	// and exits). Other BIOS entries keep their OUT traps.
-	installDirectJP(mem, profile.BIOSBase+0, si.LoadAddr) // BOOT
-	installDirectJP(mem, profile.BIOSBase+3, si.LoadAddr) // WBOOT
-	// Replace the CALL-5 OUT trap with a JP to the on-disk BDOS entry —
-	// from here on CP/M syscalls run on the disk's BDOS, not the Go BDOS.
-	bios.InstallBDOSJump(mem, si.BDOSEntry)
-	// Initial drive/user byte.
-	bios.SetDriveUser(mem, driveIdx, 0)
-
-	z80.SP = 0xF000
-	z80.PC = si.ColdEntry
-	z80.Halted = false
-	for !z80.Halted {
-		z80.Step()
-	}
-}
-
-// installDirectJP writes a 3-byte JP nn at addr in mem. Used by the
-// real-disk boot path to replace BIOS BOOT/WBOOT OUT traps with direct
-// jumps into CCP, so the disk's BDOS can call back into "BIOS" without
-// firing the integrated CCP's halt-on-warmboot handler.
-func installDirectJP(mem *memory.Memory, addr, target uint16) {
-	mem.Write(addr, 0xC3)
-	mem.Write(addr+1, byte(target))
-	mem.Write(addr+2, byte(target>>8))
-}
-
-// loadSystemImage reads a CCP+BDOS image from the drive's reserved area
-// starting at (si.Track, si.Sector) — logical sectors — and applies the
-// drive's BIOS sector skew so the bytes come back in the order SYSGEN
-// originally wrote them. Returns si.Size bytes (or fewer if the disk
-// ends first).
-func loadSystemImage(drv *disk.Drive, si config.SystemImage) ([]byte, error) {
-	geom := drv.Image.Geometry()
-	spt := geom.Sectors
-	if spt <= 0 {
-		return nil, fmt.Errorf("loadSystemImage: drive reports 0 sectors/track")
-	}
-	secSize := geom.SectorSize
-	nSectors := (si.Size + secSize - 1) / secSize
-
-	out := make([]byte, 0, nSectors*secSize)
-	for i := 0; i < nSectors; i++ {
-		// Walk the disk in logical-sector order starting at (si.Track, si.Sector).
-		absLog := (si.Sector - 1) + i        // 0-based logical index from start of track
-		relLog := absLog % spt               // logical position within current track
-		track := si.Track + absLog/spt
-
-		// Translate logical → physical via the drive's BIOS skew table.
-		var physSec int
-		if len(drv.Params.Skew) == spt {
-			physSec = drv.Params.Skew[relLog]
-		} else {
-			physSec = relLog + 1 // 1-based, no skew
-		}
-
-		data, err := drv.Image.ReadSector(track, 0, physSec)
-		if err != nil {
-			return nil, fmt.Errorf("loadSystemImage: track %d phys-sec %d: %w", track, physSec, err)
-		}
-		out = append(out, data...)
-	}
-	if len(out) > si.Size {
-		out = out[:si.Size]
-	}
-	return out, nil
+// bootFromDisk is reserved for a future native cold-loader path that runs
+// the disk's own CCP+BDOS instead of amber's HLE. That work is parked —
+// see PLAN.md "Native disk boot (deferred)" — because the per-machine
+// cold-loader / DPH / WBOOT plumbing is high-effort and the HLE path
+// already runs period software with mounted disk images.
+func bootFromDisk(_ *z80.CPU, _ *memory.Memory, _ *bios.DiskIO, driveIdx int, _ *config.Config, _ bios.Handlers) {
+	log.Fatalf("boot: native disk boot is deferred — see PLAN.md. " +
+		"Run without -boot to use HLE; the same .imd/.td0 images mount " +
+		"as drives via the TOML config.")
+	_ = driveIdx
 }
 
 func openImage(dcfg config.DriveConfig) (disk.DiskImage, error) {
