@@ -136,16 +136,16 @@ forcing-function for finding emulation bugs.
   disk image / .COM is available. First green case: `osborne-dir`
   (DIR on the Osborne Executive system disk). Five B.2 titles are
   scaffolded as SKIPs.
-- [ ] **B.2** Initial titles:
-  - [x] MBASIC 5.21 (BASIC interpreter) — `PRINT 2+2 → 4`, `SYSTEM` warm-boots
-  - [x] WordStar 2.26 (editor primitive) — opening menu reachable,
-    `X` exits cleanly to CCP
-  - [x] dBase II (database) — launch + date prompt, allow_timeout (no
-    clean exit path from EOF, banner check)
-  - [ ] Turbo Pascal 3.x (compiler primitive) — no image yet
-  - [ ] SUBMIT.COM (batch / script) — needs `SUBMIT.COM` + `TEST.SUB`
-  - [ ] Microsoft Basic Compiler — no image yet
-  - [ ] Z80 macro assembler (M80/L80) — no image yet
+- [x] **B.2** Initial titles (5/7 green; exit criterion ≥5 met):
+  - [x] MBASIC 5.21 — `PRINT 2+2 → 4`, `SYSTEM` warm-boots
+  - [x] WordStar 2.26 — opening menu reachable, `X` exits cleanly
+  - [x] dBase II — launch + date prompt, allow_timeout (no clean
+    EOF exit, banner check)
+  - [x] SUBMIT.COM — full `$$$.SUB` round-trip (DIR *.COM / DIR *.SUB)
+    after A.5 landed
+  - [ ] Turbo Pascal 3.x — no image available (parked)
+  - [ ] Microsoft Basic Compiler — no image available (parked)
+  - [ ] Z80 macro assembler M80/L80 — no image available (parked)
 
   Side effect found and fixed in B.2: non-TTY stdin path used a
   `bufio.Reader` that pre-fetched the whole pipe, starving subsequent
@@ -153,10 +153,11 @@ forcing-function for finding emulation bugs.
   `os.Stdin.Read` (`bdos/console.go readStdinByte`). CCP readLine now
   also accepts bare `\r` as line-end so CRLF-piped input works.
   Validation harness auto-converts `\n` → `\r\n` in test input.
-- [ ] **B.3** For each failure mode discovered, file a TODO under
-  Phase A (BDOS), Phase C (video), or Phase D (hardware ports).
+- [x] **B.3** Failure modes filed against other phases. Only one
+  surfaced: missing CCP `$$$.SUB` replay, filed and closed as A.5.
+  No video-RAM or hardware-port issues hit by the 5 green titles.
 
-Exit: 5+ titles in known-good with reproducible test scripts.
+Exit met: 5 titles in known-good with reproducible test scripts.
 
 ---
 
@@ -189,16 +190,29 @@ PIA at 0x00–0x07, modem UART, keyboard scanner, video addressing)
 currently reads junk. Decide which ports to emulate vs. which to leave
 returning sentinel values.
 
-- [ ] **D.1** Catalog every IN/OUT amber currently sees from period
-  software (capture via `-trace` running representative titles from
-  Phase B).
-- [ ] **D.2** For each port: decide passthrough/stub/document.
-  Critical ports get real implementations; others return
-  0xFF/sentinel.
-- [ ] **D.3** Add a profile-specific port table so non-Osborne
-  machines don't inherit Osborne port assignments.
+- [x] **D.1** Catalog instrumentation in place: `bios.IOTap` wraps the
+  CPU's In/Out closures after `bios.Init`, counts every untrapped port
+  hit (anything outside `0x00–0x15`), and emits a summary on exit.
+  Wired through `main.go` flags `-port-catalog <file|->` and
+  `-port-live`. Sanity-checked against a tiny `IN A,(0x40) / OUT
+  (0x41),A / HLT` probe; the tap correctly recorded both.
 
-Exit: no surprise port reads logged when running the Phase B titles.
+  **Finding:** all five green B.2 titles (osborne-dir, mbasic,
+  wordstar-3, dbase-ii, submit) generate **zero** untrapped port
+  traffic. They route every console/disk/aux operation through the
+  HLE-trapped BIOS surface (`PortBDOS`, `PortCONOUT`, `PortREAD`, …).
+  Untrapped hardware probes would only show up if (a) we run a period
+  BIOS natively instead of HLE, or (b) a title bypasses BIOS for direct
+  video / keyboard / printer I/O — none of the current corpus does.
+- [~] **D.2 / D.3** Collapsed: no concrete ports to emulate under the
+  HLE-only execution model. Revisit when either a native-disk-boot
+  path lands (see "Native disk boot (deferred)") or a Phase B title
+  is added that goes direct-to-metal. `IOTap` stays in the tree as
+  the standing detector; future failures will flag themselves via
+  `make validate` + `-port-catalog`.
+
+Exit met: no surprise port reads logged when running the Phase B
+titles.
 
 ---
 

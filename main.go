@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -23,6 +24,8 @@ func main() {
 	comFile    := flag.String("run", "", "run a .COM file directly (bypasses CCP)")
 	bootDrive  := flag.String("boot", "", "boot from disk image on given drive letter (e.g. a)")
 	trace      := flag.Bool("trace", false, "log every BDOS call to stderr")
+	portCat    := flag.String("port-catalog", "", "log untrapped I/O ports to this file (- = stderr); writes a summary on exit")
+	portLive   := flag.Bool("port-live", false, "with -port-catalog: log every untrapped port hit as it happens")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -120,13 +123,37 @@ func main() {
 	// boot path installs its own (CP/M 2.2) personality at the machine's
 	// BIOS base and overwrites the CALL-5 trap.
 
-	// On exit: restore terminal
+	// Set up port-tap before cleanup, so SIGTERM and normal exit both flush.
+	var tap *bios.IOTap
+	var tapClose func()
+	if *portCat != "" {
+		dump, closer, err := openPortCatalog(*portCat)
+		if err != nil {
+			log.Fatalf("port-catalog: %v", err)
+		}
+		tap = bios.NewIOTap(dump, *portLive)
+		tapClose = closer
+	}
+	installTap := func() {
+		if tap != nil {
+			tap.Install(z80)
+		}
+	}
+
+	// On exit: restore terminal + flush port catalog if any.
 	cleanup := func() {
 		if screen.Active() {
 			screen.Reset()
 		}
 		if router != nil {
 			router.Close()
+		}
+		if tap != nil {
+			tap.Report()
+			if tapClose != nil {
+				tapClose()
+			}
+			tap = nil
 		}
 	}
 	defer cleanup()
@@ -147,6 +174,7 @@ func main() {
 		}
 		fmt.Fprintf(os.Stderr, "amber CP/M %s — %s\n", cfg.CPMVersion, cfg.Machine)
 		bios.Init(mem, z80, h)
+		installTap()
 		runCOM(z80, mem, *comFile)
 
 	case *bootDrive != "":
@@ -160,8 +188,23 @@ func main() {
 
 	default:
 		bios.Init(mem, z80, h)
+		installTap()
 		shell.Run()
 	}
+
+}
+
+// openPortCatalog opens the destination for port-tap output.
+// "-" or empty means stderr.
+func openPortCatalog(path string) (io.Writer, func(), error) {
+	if path == "" || path == "-" {
+		return os.Stderr, func() {}, nil
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, func() { _ = f.Close() }, nil
 }
 
 func runCOM(z80 *z80.CPU, mem *memory.Memory, path string) {
