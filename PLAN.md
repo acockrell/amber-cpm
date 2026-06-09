@@ -76,10 +76,12 @@ audited.
 
   **Still deferred:** fn 50 (Direct BIOS Calls), 59 (Load Overlay),
   60 (Call RSX) — all banked-call gateways; belong to Phase E.
-- [ ] **A.2d** Fns 7 and 8 (CP/M 2.2 = Get/Set I/O Byte; CP/M 3 =
-  Auxiliary Input/Output Status) have different semantics across
-  versions. Today both are wired to our 2.2 implementation. Add a
-  3.0-mode branch.
+- [x] **A.2d** Fns 7 and 8 split between personalities — CP/M 2.2 →
+  `fnGetIOByte`/`fnSetIOByte`, CP/M 3 → `fnAuxInputStatus`/
+  `fnAuxOutputStatus`. Landed as part of the personality refactor.
+  Verified by `TestFn7Fn8PersonalitySplit` (`bdos/personality_test.go`)
+  which pins both the table-pointer distinction and the behavioural
+  diff on fn 8 (2.2 returns A=0, 3.0 returns A=0xFF).
 - [ ] **A.3** Extend `bdos/` unit tests to cover the 2.2 personality
   in isolation (most current tests don't pin a version).
 - [ ] **A.4** Add a `-trace` filter for "2.2 only" so we can spot
