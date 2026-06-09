@@ -1,0 +1,7 @@
+name        = "ladder"
+config      = "configs/ladder.toml"
+input       = "LADDER\n"
+timeout_sec = 6
+strip_ansi  = true
+contains    = ["Yahoo Software", "P = Play game", "L = Change level", "Terminal: DIGITAL VT180"]
+allow_timeout = true

@@ -1,0 +1,11 @@
+machine = "osborne-1a"
+
+# Hostfs drive A with the LADDER.COM / LADDER.DAT fixture bundled
+# under testdata/. Both files were extracted from a 50 MB SD-card CP/M
+# image and turn out to be a VT180-terminal build of Ladder, so they
+# exercise the BIOS CONOUT path rather than the memory-mapped video
+# region — a Phase B validation rather than Phase C.
+[drives.a]
+type     = "hostfs"
+path     = "testdata/ladder"
+readonly = false

@@ -136,13 +136,19 @@ forcing-function for finding emulation bugs.
   disk image / .COM is available. First green case: `osborne-dir`
   (DIR on the Osborne Executive system disk). Five B.2 titles are
   scaffolded as SKIPs.
-- [x] **B.2** Initial titles (5/7 green; exit criterion ≥5 met):
+- [x] **B.2** Initial titles (6/7 green; exit criterion ≥5 met):
   - [x] MBASIC 5.21 — `PRINT 2+2 → 4`, `SYSTEM` warm-boots
   - [x] WordStar 2.26 — opening menu reachable, `X` exits cleanly
   - [x] dBase II — launch + date prompt, allow_timeout (no clean
     EOF exit, banner check)
   - [x] SUBMIT.COM — full `$$$.SUB` round-trip (DIR *.COM / DIR *.SUB)
     after A.5 landed
+  - [x] Ladder (Yahoo Software, 1982/83) — title screen + main menu
+    render. Extracted from a 50 MB SD-card CP/M image; turns out to
+    be the **VT180-terminal build**, so it paints via BIOS CONOUT
+    rather than direct video RAM. Counts as Phase B coverage; an
+    Osborne-native build (which would target 0xF000) is still wanted
+    for Phase C real-title validation.
   - [ ] Turbo Pascal 3.x — no image available (parked)
   - [ ] Microsoft Basic Compiler — no image available (parked)
   - [ ] Z80 macro assembler M80/L80 — no image available (parked)
