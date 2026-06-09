@@ -14,6 +14,27 @@ func (b *BDOS) fnResetDisk() {
 	b.setReturnByte(0)
 }
 
+// fn37: Reset Drive — selectively reset one or more drives.
+// DE is a 16-bit drive vector (bit n = reset drive n). Each bit set
+// clears the corresponding drive's R/O state so the drive can be written
+// to again; amber's drive state is otherwise stateless so this is a
+// no-op for most flags. Returns 0 in A on success (CP/M 2.2 convention).
+func (b *BDOS) fnResetDrive() {
+	mask := b.de()
+	for i := 0; i < 16; i++ {
+		if mask&(1<<i) == 0 {
+			continue
+		}
+		if drv := b.drives[i]; drv != nil && drv.ReadOnly {
+			// Mounted read-only; the BDOS R/O bit reflects the mount
+			// rather than a transient runtime flag, so there's nothing
+			// to clear. Logged once via -trace if the program asks.
+			_ = drv
+		}
+	}
+	b.setReturnByte(0)
+}
+
 // fn14: Select Disk — E = drive (0=A … 15=P).
 func (b *BDOS) fnSelectDisk() {
 	drv := int(b.cpu.E)

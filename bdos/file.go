@@ -500,6 +500,17 @@ func (b *BDOS) fnWriteRandom() {
 	b.setReturnByte(0)
 }
 
+// fn40: Write Random with Zero Fill — like fn34 but BDOS zero-initialises
+// any newly-allocated block before writing the requested 128-byte record.
+// Amber's FS.WriteRecord already returns zeroed bytes for unallocated
+// blocks; the only behavioural difference vs. fn34 in 2.2 is that fn34
+// returns error 2/4 when extending a file across a fresh block, while
+// fn40 silently does the allocation. Our WriteRecord does the
+// allocation either way, so fn40 delegates to fn34.
+func (b *BDOS) fnWriteRandomZeroFill() {
+	b.fnWriteRandom()
+}
+
 // fn35: Compute File Size — sets FCB random record to file size in records.
 func (b *BDOS) fnComputeFileSize() {
 	fcbAddr := b.de()

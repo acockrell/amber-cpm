@@ -25,10 +25,23 @@ fn 12 version byte, but subtle differences in extent handling,
 allocation, search-mask semantics, and console editing have not been
 audited.
 
-- [ ] **A.1** Inventory BDOS calls used by representative 2.2 software
-  (WordStar, Turbo Pascal, dBase II, MBASIC, SUBMIT). Diff against
-  the calls our Go BDOS handles.
-- [ ] **A.2** For each gap, decide: implement, no-op, or document.
+- [x] **A.1** Diff our dispatch (`bdos/bdos.go`) against the
+  canonical CP/M 2.2 BDOS function table in
+  `reference/cpm-2.2/cpm_22_operating_system_manual.pdf` §5.2.
+
+  Findings:
+  - Fns 0–36: all present.
+  - Fn 37 (Reset Drive): **was missing** — now added as no-op (amber's
+    drive state is otherwise stateless; mounted R/O drives stay R/O).
+  - Fn 40 (Write Random with Zero Fill): **was missing** — now added,
+    delegates to fn 34 because amber's `FS.WriteRecord` already does
+    the allocation fn 40 specifies.
+  - Sentinel bug: 2.2 dispatch was rejecting `fn ≥ 40` outright, but
+    fn 40 is valid 2.2. Cutoff is now `fn == 38 || fn == 39 || fn ≥ 41`.
+- [ ] **A.2** Audit semantic correctness of fns 0–37 against §5.2 (not
+  just presence). Spot-check return registers (A vs HL), error codes,
+  FCB state preservation. Diff vs. our implementations in
+  `bdos/console.go`, `bdos/disk.go`, `bdos/file.go`.
 - [ ] **A.3** Extend `bdos/` unit tests to cover the 2.2 personality
   in isolation (most current tests don't pin a version).
 - [ ] **A.4** Add a `-trace` filter for "2.2 only" so we can spot

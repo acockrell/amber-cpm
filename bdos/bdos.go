@@ -107,9 +107,11 @@ func (b *BDOS) Dispatch() {
 
 	b.cpu.A = 0
 
-	// CP/M 2.2 does not define functions ≥ 40. Reject them with the standard
-	// "not implemented" sentinel so period 2.2 software doesn't hang on them.
-	if b.Version == "2.2" && fn >= 40 {
+	// CP/M 2.2 defines functions 0–37 and 40 (Write Random with Zero Fill).
+	// Functions 38, 39, and anything ≥ 41 are CP/M 3+ extensions; reject
+	// them in 2.2 mode with the standard "not implemented" sentinel so
+	// period 2.2 software doesn't hang on them.
+	if b.Version == "2.2" && (fn == 38 || fn == 39 || fn >= 41) {
 		fmt.Fprintf(os.Stderr, "BDOS: fn %d not available in CP/M 2.2 mode\n", fn)
 		b.cpu.A = 0xFF
 		b.cpu.L = 0xFF
@@ -197,6 +199,10 @@ func (b *BDOS) Dispatch() {
 		b.fnComputeFileSize()
 	case 36:
 		b.fnSetRandomRecord()
+	case 37:
+		b.fnResetDrive()
+	case 40:
+		b.fnWriteRandomZeroFill()
 
 	// CP/M 3 extended
 	case 49:
