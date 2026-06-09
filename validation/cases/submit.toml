@@ -1,7 +1,7 @@
 name        = "submit"
 config      = "configs/submit.toml"
-input       = "SUBMIT TEST\nBYE\n"
+input       = "SUBMIT TEST\n"
 timeout_sec = 10
 strip_ansi  = true
 contains    = ["A>"]
-skip        = "needs SUBMIT.COM + TEST.SUB on a hostfs drive (see PLAN.md B.2)"
+skip        = "SUBMIT.COM runs but CCP does not replay $$$.SUB queued commands — see PLAN.md Phase A.5"

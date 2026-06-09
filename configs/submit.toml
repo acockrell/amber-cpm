@@ -1,0 +1,6 @@
+machine = "osborne-1a"
+
+[drives.a]
+type     = "hostfs"
+path     = "disks/submit-host"
+readonly = false
