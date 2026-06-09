@@ -125,17 +125,13 @@ func (b *BDOS) fnGetConsoleStatus() {
 	}
 }
 
-// fn12: Return Version Number.
+// fn12: Return Version Number. The byte to return lives on the active
+// personality so there's one source of truth.
 func (b *BDOS) fnReturnVersion() {
-	if b.Version == "2.2" {
-		b.cpu.SetHL(0x0022)
-		b.cpu.A = 0x22
-		b.cpu.L = 0x22
-	} else {
-		b.cpu.SetHL(0x0031) // CP/M 3.1
-		b.cpu.A = 0x31
-		b.cpu.L = 0x31
-	}
+	v := uint16(b.personality.Version)
+	b.cpu.SetHL(v)
+	b.cpu.A = byte(v)
+	b.cpu.L = byte(v)
 }
 
 // ----- terminal helpers -----
