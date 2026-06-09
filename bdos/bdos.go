@@ -13,12 +13,13 @@ import (
 	"github.com/acockrell/amber-cpm/memory"
 )
 
-// BDOS holds all state for the CP/M 3 operating system layer.
+// BDOS holds all state for the CP/M operating system layer.
 type BDOS struct {
-	Version string // "2.2" or "3.0"
-	cpu     *z80.CPU
-	mem     *memory.Memory
-	drives  [16]*disk.Drive // A–P; nil = not mounted
+	Version     string // "2.2" or "3.0"; informational — dispatch reads personality.Version
+	personality *Personality
+	cpu         *z80.CPU
+	mem         *memory.Memory
+	drives      [16]*disk.Drive // A–P; nil = not mounted
 
 	drive int    // current drive (0=A)
 	user  int    // current user area (0–15)
@@ -45,13 +46,20 @@ func New(version string, z80 *z80.CPU, mem *memory.Memory, warmBoot func()) *BDO
 	if version == "" {
 		version = "3.0"
 	}
+	var p *Personality
+	if version == "2.2" {
+		p = NewCPM22()
+	} else {
+		p = NewCPM3()
+	}
 	b := &BDOS{
-		Version:   version,
-		cpu:       z80,
-		mem:       mem,
-		dma:       bios.AddrDMA,
-		warmBoot:  warmBoot,
-		openFiles: make(map[uint16]*openFile),
+		Version:     version,
+		personality: p,
+		cpu:         z80,
+		mem:         mem,
+		dma:         bios.AddrDMA,
+		warmBoot:    warmBoot,
+		openFiles:   make(map[uint16]*openFile),
 	}
 	return b
 }
@@ -105,137 +113,15 @@ func (b *BDOS) Dispatch() {
 			fn, b.cpu.DE(), b.cpu.BC(), b.cpu.A)
 	}
 
+	// Standard CP/M convention: A is cleared before the handler so simple
+	// success-returning fns (e.g. SetDMA) don't need to write it.
 	b.cpu.A = 0
 
-	// CP/M 2.2 defines functions 0–37 and 40 (Write Random with Zero Fill).
-	// Functions 38, 39, and anything ≥ 41 are CP/M 3+ extensions; reject
-	// them in 2.2 mode with the standard "not implemented" sentinel so
-	// period 2.2 software doesn't hang on them.
-	if b.Version == "2.2" && (fn == 38 || fn == 39 || fn >= 41) {
-		fmt.Fprintf(os.Stderr, "BDOS: fn %d not available in CP/M 2.2 mode\n", fn)
-		b.cpu.A = 0xFF
-		b.cpu.L = 0xFF
-		b.cpu.SetHL(0xFFFF)
+	if h := b.personality.Table[fn]; h != nil {
+		h(b)
 		return
 	}
-
-	switch fn {
-	// Console I/O
-	case 0:
-		b.fnSysReset()
-	case 1:
-		b.fnConsoleInput()
-	case 2:
-		b.fnConsoleOutput()
-	case 3:
-		b.fnAuxInput()
-	case 4:
-		b.fnAuxOutput()
-	case 5:
-		b.fnPrinterOutput()
-	case 6:
-		b.fnDirectConsoleIO()
-	case 7:
-		b.fnGetIOByte()
-	case 8:
-		b.fnSetIOByte()
-	case 9:
-		b.fnPrintString()
-	case 10:
-		b.fnReadConsoleBuffer()
-	case 11:
-		b.fnGetConsoleStatus()
-	case 12:
-		b.fnReturnVersion()
-
-	// Disk management
-	case 13:
-		b.fnResetDisk()
-	case 14:
-		b.fnSelectDisk()
-	case 24:
-		b.fnReturnLoginVector()
-	case 25:
-		b.fnReturnCurrentDisk()
-	case 26:
-		b.fnSetDMAAddress()
-	case 27:
-		b.fnGetAllocationInfo()
-	case 28:
-		b.fnWriteProtectDisk()
-	case 29:
-		b.fnGetROVector()
-	case 31:
-		b.fnGetDiskParams()
-	case 32:
-		b.fnSetGetUserCode()
-
-	// File operations
-	case 15:
-		b.fnOpenFile()
-	case 16:
-		b.fnCloseFile()
-	case 17:
-		b.fnSearchFirst()
-	case 18:
-		b.fnSearchNext()
-	case 19:
-		b.fnDeleteFile()
-	case 20:
-		b.fnReadSequential()
-	case 21:
-		b.fnWriteSequential()
-	case 22:
-		b.fnMakeFile()
-	case 23:
-		b.fnRenameFile()
-	case 30:
-		b.fnSetFileAttribs()
-	case 33:
-		b.fnReadRandom()
-	case 34:
-		b.fnWriteRandom()
-	case 35:
-		b.fnComputeFileSize()
-	case 36:
-		b.fnSetRandomRecord()
-	case 37:
-		b.fnResetDrive()
-	case 40:
-		b.fnWriteRandomZeroFill()
-
-	// CP/M 3 extended (numbers per cpm3_programmers_guide.pdf Appendix E)
-	case 44:
-		b.fnSetMultiSectorCount()
-	case 49:
-		b.fnSCB()
-	case 98:
-		b.fnFreeBlocks()
-	case 100:
-		b.fnSetDirectoryLabel()
-	case 101:
-		b.fnReturnDirectoryLabelData()
-	case 102:
-		b.fnReadFileDateStamps()
-	case 104:
-		b.fnSetDateTime()
-	case 105:
-		b.fnGetDateTime()
-	case 106:
-		b.fnSetDefaultPassword()
-	case 110:
-		b.fnGetSetOutputDelimiter()
-	case 152:
-		b.fnParseFilename()
-
-	default:
-		// Unknown function — return 0xFF (error) and log
-		fmt.Fprintf(os.Stderr, "BDOS: unimplemented function %d (C=%02X DE=%04X)\n",
-			fn, b.cpu.C, b.cpu.DE())
-		b.cpu.A = 0xFF
-		b.cpu.L = 0xFF
-	}
-
+	b.notImplemented(fn)
 }
 
 // setReturnByte sets A and L to val (common 8-bit return convention).

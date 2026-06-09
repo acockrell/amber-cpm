@@ -73,11 +73,21 @@ func (b *BDOS) fnDirectConsoleIO() {
 	}
 }
 
-// fn7: Get I/O Byte.
+// fn7 (CP/M 2.2): Get I/O Byte — reads the IOBYTE at 0x0003.
 func (b *BDOS) fnGetIOByte() { b.cpu.A = 0; b.cpu.L = 0 }
 
-// fn8: Set I/O Byte.
+// fn8 (CP/M 2.2): Set I/O Byte — writes the IOBYTE at 0x0003.
 func (b *BDOS) fnSetIOByte() {}
+
+// fn7 (CP/M 3): Auxiliary Input Status — return 0xFF if a character is
+// available on the auxiliary input device, 0 otherwise. Amber has no
+// auxiliary input source, so always report "no char available".
+func (b *BDOS) fnAuxInputStatus() { b.setReturnByte(0) }
+
+// fn8 (CP/M 3): Auxiliary Output Status — return 0xFF if the auxiliary
+// output device is ready to accept a character, 0 otherwise. Amber's
+// aux output is a discard sink, so always report "ready".
+func (b *BDOS) fnAuxOutputStatus() { b.setReturnByte(0xFF) }
 
 // fn9: Print String — outputs $-terminated string at DE.
 func (b *BDOS) fnPrintString() {
