@@ -167,19 +167,39 @@ Goal: programs that bypass BIOS CONOUT and write directly to the
 Osborne 1's video RAM at 0xF000–0xFFFF currently produce no visible
 output. Several period games and graphical apps need this.
 
-- [ ] **C.1** Detect writes to the Osborne video region in
-  `memory.Memory` (or via a small write-hook layer).
-- [ ] **C.2** Translate each video-RAM byte to a character cell update
-  via the ScreenPak/Osborne 1A font in
-  `reference/Osborne-1/os1vid80.rom`. Reuse the existing 80-col
-  rendering path in `bdos/console.go`.
-- [ ] **C.3** Throttle updates so a tight write loop doesn't flood the
-  terminal — coalesce on next scheduling tick.
-- [ ] **C.4** Tests: write a fixture program that pokes a known
-  pattern into video RAM; assert the rendered output matches.
+- [x] **C.1** `memory.Memory` grew a `SetWriteHook(fn)` callback. Hot
+  path is one nil-check per write. `Write16` now routes through
+  `Write` so the hook fires per byte; `Load` fires the hook for the
+  loaded range. Covered by `TestWriteHook` in `memory/memory_test.go`.
+- [x] **C.2** `ui.OsborneVideo` (`ui/osborne_video.go`) is the
+  renderer: shadow buffer, dirty bitmap, ANSI-CUP emission on `Flush`.
+  Hook handler `OnWrite` does range/row/col bounds check inline. Low
+  chars 0x00–0x1F go through the Osborne block-graphics map (the same
+  set already in `bdos/console.go`, exported here as
+  `DefaultOsborneGlyphs`).
+- [x] **C.3** Dirty-coalescing on contiguous runs (one cursor move per
+  run per row), and Flush is idempotent — nothing to do when no cells
+  changed. main.go calls `video.Flush()` from the existing cleanup
+  path so synthetic `-run` fixtures see their final frame; an
+  always-on tick is overkill until a real long-running title needs it.
+- [x] **C.4** Synthetic fixture committed at `testdata/video/hello.com`
+  (a 12-byte .COM that writes "HI!" into video RAM and HLTs).
+  Validated end-to-end by `validation/cases/video-hello.toml` →
+  passes against `configs/video-test.toml` on the osborne-1a profile.
+  Five `ui.OsborneVideo` unit tests cover stride, range-rejection,
+  glyph mapping, and dirty coalescing.
 
-Exit: a `.COM` that paints to video RAM (test fixture or period app)
-displays correctly.
+  Side fix: `runCOM` and `ccp/ccp.go runCOM` used to zero-fill the TPA
+  through 0xFEFF, which would force the renderer to repaint every cell
+  as the `0x00` glyph before user code ran. Both clear loops now stop
+  at 0xF000.
+
+Exit met: the bundled fixture renders "HI!" at row 1, col 1 with the
+correct cursor sequence. Phase B retains all 5 prior titles green;
+total is now 6 green + 1 skipped (Turbo Pascal). Real direct-video
+titles (Ladder, CatChum, Diamond Mine, OSBTEST) will be wired up when
+the user sources them — see also CLAUDE memory
+`project-phase-c-titles`.
 
 ---
 

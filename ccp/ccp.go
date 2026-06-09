@@ -260,9 +260,11 @@ func (c *CCP) runCOM(name, args string) {
 		return
 	}
 
-	// Clear TPA and load program
-	for i := uint16(0); i < 0xFF00; i++ {
-		c.mem.Write(addrTPA+i, 0)
+	// Clear TPA up to 0xF000. Above that lives the Osborne video RAM
+	// mirror — see main.go runCOM for the same boundary. Anything that
+	// needs the BIOS region cleared does it explicitly.
+	for i := addrTPA; i < 0xF000; i++ {
+		c.mem.Write(i, 0)
 	}
 	c.mem.Load(addrTPA, data)
 

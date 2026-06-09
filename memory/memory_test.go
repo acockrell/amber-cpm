@@ -44,6 +44,35 @@ func TestWrap(t *testing.T) {
 	}
 }
 
+func TestWriteHook(t *testing.T) {
+	m := New()
+	type ev struct {
+		addr uint16
+		val  byte
+	}
+	var got []ev
+	m.SetWriteHook(func(addr uint16, val byte) { got = append(got, ev{addr, val}) })
+
+	m.Write(0xF000, 'H')
+	m.Write16(0xF002, 0xBEEF)
+	m.Load(0xF010, []byte{1, 2, 3})
+
+	want := []ev{
+		{0xF000, 'H'},
+		{0xF002, 0xEF}, // little-endian low
+		{0xF003, 0xBE}, // high
+		{0xF010, 1}, {0xF011, 2}, {0xF012, 3},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("hook events = %d, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("event[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
 func TestSlice(t *testing.T) {
 	m := New()
 	m.Load(0x0300, []byte{0xAA, 0xBB, 0xCC})

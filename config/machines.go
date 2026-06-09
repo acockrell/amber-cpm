@@ -8,32 +8,46 @@ type MachineProfile struct {
 	Rows        int
 	Terminal    string
 	CPMVersion  string // "2.2" or "3.0"
+
+	// VideoRAMBase / VideoRAMStride: if non-zero, the machine has a
+	// memory-mapped video region starting at Base where each row is
+	// Stride bytes wide. Programs that bypass BIOS CONOUT and write
+	// here get mirrored to the host terminal by the ui.OsborneVideo
+	// renderer. Zero means no direct-video support for this profile.
+	VideoRAMBase   uint16
+	VideoRAMStride uint16
 }
 
 var machines = map[string]MachineProfile{
 	"osborne-1": {
-		Name:        "Osborne 1",
-		CPUSpeedMHz: 4.0,
-		Columns:     52,
-		Rows:        24,
-		Terminal:    "adm3a",
-		CPMVersion:  "2.2",
+		Name:           "Osborne 1",
+		CPUSpeedMHz:    4.0,
+		Columns:        52,
+		Rows:           24,
+		Terminal:       "adm3a",
+		CPMVersion:     "2.2",
+		VideoRAMBase:   0xF000,
+		VideoRAMStride: 128,
 	},
 	"osborne-1a": {
-		Name:        "Osborne 1A",
-		CPUSpeedMHz: 4.0,
-		Columns:     80, // stock 80-col video (also Osborne 1 + ScreenPak)
-		Rows:        24,
-		Terminal:    "adm3a",
-		CPMVersion:  "2.2",
+		Name:           "Osborne 1A",
+		CPUSpeedMHz:    4.0,
+		Columns:        80, // stock 80-col video (also Osborne 1 + ScreenPak)
+		Rows:           24,
+		Terminal:       "adm3a",
+		CPMVersion:     "2.2",
+		VideoRAMBase:   0xF000,
+		VideoRAMStride: 128,
 	},
 	"osborne-executive": {
-		Name:        "Osborne Executive",
-		CPUSpeedMHz: 4.0,
-		Columns:     80,
-		Rows:        24,
-		Terminal:    "adm3a",
-		CPMVersion:  "3.0",
+		Name:           "Osborne Executive",
+		CPUSpeedMHz:    4.0,
+		Columns:        80,
+		Rows:           24,
+		Terminal:       "adm3a",
+		CPMVersion:     "3.0",
+		VideoRAMBase:   0xF000,
+		VideoRAMStride: 128,
 	},
 	"kaypro-10": {
 		Name:        "Kaypro 10",

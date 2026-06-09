@@ -56,6 +56,21 @@ func main() {
 	z80  := z80.New(mem)
 	z80.Reset()
 
+	// Memory-mapped video mirror for machines that have direct video
+	// RAM (Osborne 1/1A/Executive at 0xF000). Programs that bypass
+	// BIOS CONOUT and paint cells get rendered to the host terminal.
+	// Hook is installed on the Memory; renderer.Flush() is called from
+	// cleanup so synthetic fixtures see their final frame.
+	var video *ui.OsborneVideo
+	if profile, ok := config.GetMachine(cfg.Machine); ok && profile.VideoRAMBase != 0 {
+		video = ui.NewOsborneVideo(
+			profile.VideoRAMBase, profile.VideoRAMStride,
+			cfg.Display.Columns, cfg.Display.Rows,
+			os.Stdout, ui.DefaultOsborneGlyphs(),
+		)
+		mem.SetWriteHook(video.OnWrite)
+	}
+
 	diskIO := bios.NewDiskIO(mem)
 	b      := bdos.New(cfg.CPMVersion, z80, mem, nil)
 	b.Trace = *trace
@@ -140,8 +155,13 @@ func main() {
 		}
 	}
 
-	// On exit: restore terminal + flush port catalog if any.
+	// On exit: flush video first (its ANSI moves the cursor — do this
+	// before restoring the terminal), then restore terminal, then flush
+	// port catalog.
 	cleanup := func() {
+		if video != nil {
+			video.Flush()
+		}
 		if screen.Active() {
 			screen.Reset()
 		}
@@ -212,9 +232,12 @@ func runCOM(z80 *z80.CPU, mem *memory.Memory, path string) {
 	if err != nil {
 		log.Fatalf("load %s: %v", path, err)
 	}
-	// Clear TPA, load program, zero command tail and FCBs
-	for i := uint16(0); i < 0xFF00; i++ {
-		mem.Write(0x0100+i, 0)
+	// Clear TPA up to the start of video RAM. Real Osborne BIOSes
+	// don't touch 0xF000–0xFFFF on cold start, and zeroing the video
+	// region here would force the ui.OsborneVideo renderer to repaint
+	// every cell as the 0x00 glyph before the program runs.
+	for i := uint16(0x0100); i < 0xF000; i++ {
+		mem.Write(i, 0)
 	}
 	mem.Load(0x0100, data)
 	mem.Write(0x0080, 0) // empty command tail

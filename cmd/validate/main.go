@@ -30,6 +30,7 @@ import (
 type Case struct {
 	Name       string   `toml:"name"`
 	Config     string   `toml:"config"`
+	Run        string   `toml:"run"`    // path to a .COM to run directly via -run
 	Input      string   `toml:"input"`
 	Golden     string   `toml:"golden"`
 	TimeoutSec int      `toml:"timeout_sec"`
@@ -102,7 +103,11 @@ func runCase(binary string, c *Case) ([]byte, error) {
 		// accepts either, MBASIC etc. need \r.
 		input = strings.ReplaceAll(strings.ReplaceAll(input, "\r\n", "\n"), "\n", "\r\n")
 	}
-	cmd := exec.CommandContext(ctx, binary, "-config", c.Config)
+	args := []string{"-config", c.Config}
+	if c.Run != "" {
+		args = append(args, "-run", c.Run)
+	}
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Stdin = strings.NewReader(input)
 	var out bytes.Buffer
 	cmd.Stdout = &out

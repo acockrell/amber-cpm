@@ -1,0 +1,5 @@
+name        = "video-hello"
+config      = "configs/video-test.toml"
+run         = "testdata/video/hello.com"
+timeout_sec = 5
+contains    = ["[1;1H", "HI!"]
