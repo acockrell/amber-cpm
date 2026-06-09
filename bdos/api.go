@@ -60,6 +60,18 @@ func (b *BDOS) LoadFileByName(driveIdx, user int, nameExt string) ([]byte, error
 	return b.loadFileFromDriveOpts(driveIdx, user, name, ext, true)
 }
 
+// LoadFileRaw is like LoadFileByName but does not trim at the first
+// 0x1A — needed for binary CP/M structures like $$$.SUB whose 128-byte
+// records may legitimately contain 0x1A as filler.
+func (b *BDOS) LoadFileRaw(driveIdx, user int, nameExt string) ([]byte, error) {
+	dot := strings.LastIndexByte(nameExt, '.')
+	name, ext := nameExt, ""
+	if dot >= 0 {
+		name, ext = nameExt[:dot], nameExt[dot+1:]
+	}
+	return b.loadFileFromDriveOpts(driveIdx, user, name, ext, false)
+}
+
 // ListFiles returns files on a drive matching a wildcard pattern.
 func (b *BDOS) ListFiles(driveIdx, user int, pattern string) ([]disk.FileInfo, error) {
 	d := b.drives[driveIdx]

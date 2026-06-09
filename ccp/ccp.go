@@ -78,7 +78,10 @@ const addrAutoCmd = uint16(0xCA07)
 func (c *CCP) Run() {
 	for {
 		c.prompt()
-		line, eof := c.readAutoCmd()
+		line, eof := c.readSubCmd()
+		if line == "" {
+			line, eof = c.readAutoCmd()
+		}
 		if line == "" {
 			line, eof = c.readLine()
 		}
@@ -93,6 +96,46 @@ func (c *CCP) Run() {
 			return
 		}
 	}
+}
+
+// readSubCmd implements the real CP/M $$$.SUB replay path: after every
+// warm boot the CCP checks drive A user 0 for $$$.SUB and, if present,
+// pops its highest-sequence 128-byte record as the next command to run.
+// SUBMIT.COM writes lines in reverse, so the last record is the next
+// line of the original .SUB file.
+//
+// Record format: [length:1][cmd chars...][filler to 128].
+//
+// After consuming the record, the file is shortened by 128 bytes.
+// When it hits zero, the file is deleted entirely.
+func (c *CCP) readSubCmd() (string, bool) {
+	const subFile = "$$$.SUB"
+	data, err := c.bdos.LoadFileRaw(0, 0, subFile)
+	if err != nil || len(data) < 128 {
+		return "", false
+	}
+	last := data[len(data)-128:]
+	n := int(last[0])
+	if n == 0 || n > 127 {
+		// Malformed record; drop the file so we don't loop on it.
+		_, _ = c.bdos.DeleteFiles(0, 0, subFile)
+		return "", false
+	}
+	cmd := strings.TrimSpace(string(last[1 : 1+n]))
+
+	rest := data[:len(data)-128]
+	if len(rest) == 0 {
+		_, _ = c.bdos.DeleteFiles(0, 0, subFile)
+	} else {
+		if err := c.bdos.SaveFile(0, 0, subFile, rest); err != nil {
+			// Couldn't shorten — bail to avoid replaying the same line.
+			_, _ = c.bdos.DeleteFiles(0, 0, subFile)
+		}
+	}
+	if cmd != "" {
+		fmt.Printf("%s\r\n", cmd)
+	}
+	return cmd, false
 }
 
 // readAutoCmd checks the default-command buffer for a queued command and

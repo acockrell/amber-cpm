@@ -105,14 +105,16 @@ audited.
   2.2 mode") now gated on `BDOS.Trace`. Production runs are quiet;
   `-trace` doubles as the leak detector. Wired in
   `bdos/personality.go notImplemented`.
-- [ ] **A.5** CCP does not replay `$$$.SUB` queued commands. SUBMIT.COM
-  itself runs fine and writes the file to the current drive, but real
-  CP/M 2.2 / 3 CCP checks for `$$$.SUB` on drive A after every warm
-  boot, executes the highest-sequence record, decrements the record
-  count, and deletes the file when empty. Without this, SUBMIT is a
-  no-op from the user's perspective. Touch points: `ccp/ccp.go Run`
-  loop (alongside `readAutoCmd`), `disk/fs.go` (need write-back of a
-  shortened file). Surfaced by `validation/cases/submit.toml`.
+- [x] **A.5** CCP $$$.SUB replay. CCP.Run now polls drive A user 0
+  for `$$$.SUB` before each prompt (`ccp/ccp.go readSubCmd`), pops the
+  highest-sequence 128-byte record (SUBMIT writes lines in reverse),
+  echoes the command, and shortens the file via `BDOS.SaveFile`. When
+  the file hits zero records it's deleted via `BDOS.DeleteFiles`. New
+  `BDOS.LoadFileRaw` exposed (no 0x1A trim — $$$.SUB records can
+  contain 0x1A as filler). Validated by `validation/cases/submit.toml`
+  using the bundled fixture under `testdata/submit-host/`. While here,
+  `-trace` was fixed to print the *return* A value, not the entry-
+  register state.
 
 Exit: running WordStar, Turbo Pascal, dBase II, MBASIC, SUBMIT on a
 configured Osborne 1A profile produces correct output.

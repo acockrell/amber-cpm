@@ -119,10 +119,8 @@ func (b *BDOS) Mount(driveIdx int, drv *disk.Drive) {
 func (b *BDOS) Dispatch() {
 	fn := int(b.cpu.C)
 
-	if b.Trace {
-		fmt.Fprintf(os.Stderr, "BDOS fn%-3d  DE=%04X BC=%04X A=%02X\n",
-			fn, b.cpu.DE(), b.cpu.BC(), b.cpu.A)
-	}
+	enteringDE := b.cpu.DE()
+	enteringBC := b.cpu.BC()
 
 	// Standard CP/M convention: A is cleared before the handler so simple
 	// success-returning fns (e.g. SetDMA) don't need to write it.
@@ -130,9 +128,14 @@ func (b *BDOS) Dispatch() {
 
 	if h := b.personality.Table[fn]; h != nil {
 		h(b)
-		return
+	} else {
+		b.notImplemented(fn)
 	}
-	b.notImplemented(fn)
+
+	if b.Trace {
+		fmt.Fprintf(os.Stderr, "BDOS fn%-3d  DE=%04X BC=%04X → A=%02X\n",
+			fn, enteringDE, enteringBC, b.cpu.A)
+	}
 }
 
 // setReturnByte sets A and L to val (common 8-bit return convention).

@@ -1,6 +1,9 @@
 machine = "osborne-1a"
 
+# Hostfs drive A: bundled fixture under testdata/ so the SUBMIT validation
+# case is reproducible without external disks. The CCP creates and consumes
+# $$$.SUB in this directory at runtime.
 [drives.a]
 type     = "hostfs"
-path     = "disks/submit-host"
+path     = "testdata/submit-host"
 readonly = false
