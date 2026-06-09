@@ -44,7 +44,7 @@ These conventions match the DRI manuals and apply to every handler.
 A function number CP/M doesn't recognise returns zero in `A` and `HL`;
 amber's sentinel for "not in this personality" is `A=0xFF`, `HL=0xFFFF`.
 
-## Personality model (post-refactor target)
+## Personality model
 
 Amber implements two BDOS personalities:
 
@@ -56,9 +56,9 @@ The selected personality is determined by `MachineProfile.CPMVersion`
 in `config/machines.go`. `BDOS.Version` reflects the selection
 (`"2.2"` or `"3.0"`).
 
-After the BDOS personality refactor (Phase F), each personality holds
-a `[256]Handler` dispatch table where `nil` means "not implemented in
-this version." `BDOS.Dispatch` becomes a single table lookup:
+Each personality holds a `[256]Handler` dispatch table where `nil`
+means "not implemented in this version." `BDOS.Dispatch` is a single
+table lookup:
 
 ```go
 type Handler func(*BDOS)
