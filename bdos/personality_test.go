@@ -61,13 +61,14 @@ func TestFn7Fn8PersonalitySplit(t *testing.T) {
 		t.Errorf("3.0 fn 8: A=%#02x, want 0xFF (Aux Output Status = ready)", cpu.A)
 	}
 
-	// fn 7 — 2.2 Get IOBYTE returns A=0, 3.0 Aux Input Status returns A=0
-	// (no char available). Same observable value but different handlers
-	// (pinned by the table-pointer check above).
+	// fn 7 — 2.2 reads IOBYTE from memory[0x0003] (just set to 0x42 by the
+	// preceding 2.2 fn 8 call). 3.0 retasks to Aux Input Status which
+	// returns 0 (no char). Different handlers, different observable
+	// values — the cleanest possible split.
 	cpu.C = 7
 	b22.Dispatch()
-	if cpu.A != 0 {
-		t.Errorf("2.2 fn 7: A=%#02x, want 0 (IOBYTE default)", cpu.A)
+	if cpu.A != 0x42 {
+		t.Errorf("2.2 fn 7: A=%#02x, want 0x42 (IOBYTE just written via fn 8)", cpu.A)
 	}
 	cpu.C = 7
 	b30.Dispatch()

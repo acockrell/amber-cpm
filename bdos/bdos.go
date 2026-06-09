@@ -34,6 +34,12 @@ type BDOS struct {
 	// warmBoot is called when the system should restart the CCP
 	warmBoot func()
 
+	// roVector is the per-drive "temporary read-only" bitmap (bit n = drive n).
+	// fn 28 (Write Protect Disk) sets a bit; fn 13 (Reset Disk System) and
+	// cold/warm boot clear them all. Independent of disk.Drive.ReadOnly,
+	// which reflects the mount-time R/O flag and is NOT cleared by Reset.
+	roVector uint16
+
 	// CP/M 3 program-visible state stored across BDOS calls.
 	errorMode         byte   // fn 45 — 0xFE return-and-display, 0xFF return-only, else display+abort
 	programReturnCode uint16 // fn 108

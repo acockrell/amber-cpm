@@ -176,15 +176,22 @@ func (b *BDOS) fnSearchNext() {
 		return
 	}
 
+	// Per §5.2: when dr=0x3F ('?'), auto-disk-select is disabled, the
+	// default disk is scanned, and the search returns "any matched entry,
+	// allocated or free" — so deleted entries are visible too. For any
+	// other dr value, only active (allocated) entries match.
+	includeDeleted := ctx.pattern.Drive == '?'
+
 	for ctx.pos < len(ctx.allDir) {
 		e := ctx.allDir[ctx.pos]
 		ctx.pos++
 
-		if !e.IsActive() {
+		if !e.IsActive() && !includeDeleted {
 			continue
 		}
-		// user match: FCB drive=0 and pattern user '?' matches any
-		if ctx.pattern.Drive != '?' && e.UserNumber() != ctx.user {
+		// user match: dr='?' bypasses both auto-disk-select and the
+		// per-user filter (the pattern explicitly asks for any user).
+		if !includeDeleted && e.UserNumber() != ctx.user {
 			continue
 		}
 		if !ctx.pattern.MatchesName(e.Name, e.Ext) {
@@ -206,11 +213,11 @@ func (b *BDOS) fnDeleteFile() {
 	fcb := ReadFCB(b.mem, fcbAddr)
 	drv := fcb.DriveIndex(b.drive)
 
-	d := b.drives[drv]
-	if d == nil || d.ReadOnly {
+	if b.driveIsReadOnly(drv) {
 		b.setReturnByte(0xFF)
 		return
 	}
+	d := b.drives[drv]
 
 	if hfs, ok := d.Image.(*disk.HostFSImage); ok {
 		path := disk.FindHostFile(hfs.Path(), b.user, fcb.Filename(), fcb.Extension())
@@ -284,7 +291,7 @@ func (b *BDOS) fnWriteSequential() {
 	fcb := ReadFCB(b.mem, fcbAddr)
 
 	of := b.openFiles[fcbAddr]
-	if of == nil || of.readOnly {
+	if of == nil || of.readOnly || b.driveIsReadOnly(of.driveIdx) {
 		b.setReturnByte(0xFF)
 		return
 	}
@@ -323,11 +330,11 @@ func (b *BDOS) fnMakeFile() {
 	fcb := ReadFCB(b.mem, fcbAddr)
 	drv := fcb.DriveIndex(b.drive)
 
-	d := b.drives[drv]
-	if d == nil || d.ReadOnly {
+	if b.driveIsReadOnly(drv) {
 		b.setReturnByte(0xFF)
 		return
 	}
+	d := b.drives[drv]
 
 	name, ext := fcb.Filename(), fcb.Extension()
 
@@ -369,11 +376,11 @@ func (b *BDOS) fnRenameFile() {
 	oldFCB := ReadFCB(b.mem, addr)
 	drv := oldFCB.DriveIndex(b.drive)
 
-	d := b.drives[drv]
-	if d == nil || d.ReadOnly {
+	if b.driveIsReadOnly(drv) {
 		b.setReturnByte(0xFF)
 		return
 	}
+	d := b.drives[drv]
 
 	// New name is at addr+16 (second half of the 32-byte rename block)
 	var newName [8]byte
@@ -442,7 +449,9 @@ func (b *BDOS) fnReadRandom() {
 
 	of := b.openFiles[fcbAddr]
 	if of == nil {
-		b.setReturnByte(0x09)
+		// "Seek to unwritten extent" — canonical CP/M 2.2 code per §5.2
+		// for trying to read from a not-yet-activated FCB.
+		b.setReturnByte(0x04)
 		return
 	}
 
@@ -474,7 +483,7 @@ func (b *BDOS) fnWriteRandom() {
 	fcb := ReadFCB(b.mem, fcbAddr)
 
 	of := b.openFiles[fcbAddr]
-	if of == nil || of.readOnly {
+	if of == nil || of.readOnly || b.driveIsReadOnly(of.driveIdx) {
 		b.setReturnByte(0xFF)
 		return
 	}

@@ -73,11 +73,15 @@ func (b *BDOS) fnDirectConsoleIO() {
 	}
 }
 
-// fn7 (CP/M 2.2): Get I/O Byte — reads the IOBYTE at 0x0003.
-func (b *BDOS) fnGetIOByte() { b.cpu.A = 0; b.cpu.L = 0 }
+// fn7 (CP/M 2.2): Get I/O Byte — returns the current IOBYTE at 0x0003.
+func (b *BDOS) fnGetIOByte() {
+	v := b.mem.Read(0x0003)
+	b.cpu.A = v
+	b.cpu.L = v
+}
 
-// fn8 (CP/M 2.2): Set I/O Byte — writes the IOBYTE at 0x0003.
-func (b *BDOS) fnSetIOByte() {}
+// fn8 (CP/M 2.2): Set I/O Byte — writes E to the IOBYTE at 0x0003.
+func (b *BDOS) fnSetIOByte() { b.mem.Write(0x0003, b.cpu.E) }
 
 // fn7 (CP/M 3): Auxiliary Input Status — return 0xFF if a character is
 // available on the auxiliary input device, 0 otherwise. Amber has no
@@ -116,12 +120,16 @@ func (b *BDOS) fnReadConsoleBuffer() {
 	}
 }
 
-// fn11: Get Console Status.
+// fn11: Get Console Status — A = 0xFF if a console char is ready, else 0.
+// Per §5.2: "the value 0FFH is returned in register A. Otherwise a 00H
+// value is returned."
 func (b *BDOS) fnGetConsoleStatus() {
 	if _, ok := b.pollChar(); ok {
-		b.cpu.A = 1; b.cpu.L = 1
+		b.cpu.A = 0xFF
+		b.cpu.L = 0xFF
 	} else {
-		b.cpu.A = 0; b.cpu.L = 0
+		b.cpu.A = 0
+		b.cpu.L = 0
 	}
 }
 

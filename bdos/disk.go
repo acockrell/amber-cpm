@@ -7,10 +7,16 @@ import (
 	"github.com/acockrell/amber-cpm/bios"
 )
 
-// fn13: Reset Disk System — deselect all drives, reset DMA to default.
+// fn13: Reset Disk System — restores all temporary-R/O drives to R/W,
+// selects drive A, resets DMA to BOOT+0x80, clears search state. Per
+// §5.2: "all disks are set to Read-Write … only disk drive A is
+// selected, and the default DMA address is reset to BOOT+0080H."
 func (b *BDOS) fnResetDisk() {
+	b.roVector = 0
+	b.drive = 0
 	b.dma = bios.AddrDMA
 	b.searchState = nil
+	bios.SetDriveUser(b.mem, b.drive, b.user)
 	b.setReturnByte(0)
 }
 
@@ -33,6 +39,24 @@ func (b *BDOS) fnResetDrive() {
 		}
 	}
 	b.setReturnByte(0)
+}
+
+// driveIsReadOnly reports whether the given drive index is currently
+// write-blocked, combining the mount-time R/O flag with the fn 28
+// runtime R/O bitmap. Write-side handlers (fn 19, 21, 22, 23, 30, 34,
+// 40) consult this so a program that calls fn 28 can no longer modify
+// the disk until the next Reset Disk / warm boot.
+func (b *BDOS) driveIsReadOnly(driveIdx int) bool {
+	if driveIdx < 0 || driveIdx >= 16 {
+		return true
+	}
+	if b.roVector&(1<<driveIdx) != 0 {
+		return true
+	}
+	if drv := b.drives[driveIdx]; drv == nil || drv.ReadOnly {
+		return true
+	}
+	return false
 }
 
 // fn14: Select Disk — E = drive (0=A … 15=P).
@@ -75,16 +99,18 @@ func (b *BDOS) fnGetAllocationInfo() {
 	b.setReturnWord(0)
 }
 
-// fn28: Write Protect Disk — marks current drive read-only.
+// fn28: Write Protect Disk — sets the temporary R/O bit for the current
+// drive. Per §5.2 this is undone by fn 13 (Reset Disk System) and
+// cold/warm boot. The mount-time R/O flag (disk.Drive.ReadOnly) is
+// separate and not touched here.
 func (b *BDOS) fnWriteProtectDisk() {
-	if drv := b.drives[b.drive]; drv != nil {
-		drv.ReadOnly = true
-	}
+	b.roVector |= 1 << b.drive
 }
 
-// fn29: Get Read-Only Vector — bitmap of write-protected drives.
+// fn29: Get Read-Only Vector — bitmap of drives in R/O state, combining
+// fn 28's runtime R/O bitmap with the mount-time R/O flag.
 func (b *BDOS) fnGetROVector() {
-	var mask uint16
+	mask := b.roVector
 	for i, drv := range b.drives {
 		if drv != nil && drv.ReadOnly {
 			mask |= 1 << i

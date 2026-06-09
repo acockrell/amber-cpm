@@ -59,10 +59,24 @@ audited.
   - fn 152 ← old `case 105: fnParseFilename`
   Removed old wrong assignments at fns 50 (Direct BIOS Calls — not
   implemented, returns sentinel) and 60 (Call RSX — same).
-- [ ] **A.2b** Audit semantic correctness of fns 0–37 against §5.2
-  (not just presence). Spot-check return registers (A vs HL), error
-  codes, FCB state preservation. Diff vs. our implementations in
-  `bdos/console.go`, `bdos/disk.go`, `bdos/file.go`.
+- [x] **A.2b** Audit semantic correctness of fns 0–37 against §5.2.
+  Eight discrepancies found and fixed, plus a `bdos/semantics_test.go`
+  to keep them pinned:
+
+  | Fn | Before | After (spec-correct) |
+  |----|--------|----------------------|
+  | 7 Get IOBYTE | hardcoded 0 | reads `mem[0x0003]` |
+  | 8 Set IOBYTE | no-op | writes `E` to `mem[0x0003]` |
+  | 11 Console Status | returned `1`/`0` | returns `0xFF`/`0` |
+  | 13 Reset Disk | only DMA + search state | also clears runtime R/O bitmap + selects drive A |
+  | 28 Write Protect | permanently set `drv.ReadOnly` | sets runtime `roVector` bit, cleared by fn 13 / warm boot |
+  | 29 R/O Vector | only mount-time R/O | combines mount-time + runtime |
+  | 17 Search First | always filtered deleted entries | when `dr='?'`, includes deleted and bypasses per-user filter (§5.2) |
+  | 33 Read Random | error 0x09 on missing FCB | canonical 0x04 (seek to unwritten extent) |
+
+  New `BDOS.roVector` field tracks runtime R/O. All write-side handlers
+  (fns 19, 21, 22, 23, 30, 34, 40) now go through `driveIsReadOnly`
+  which combines both sources of truth.
 - [x] **A.2c** Fill in the still-missing CP/M 3 functions. Implemented
   as 16 new handlers grouped in `bdos/cpm3.go`:
   - **Drive/file:** 38, 39, 41, 42, 43, 45, 46, 47, 48
