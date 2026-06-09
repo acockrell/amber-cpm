@@ -34,20 +34,39 @@ func TestDispatchVersionFilter(t *testing.T) {
 	mem := memory.New()
 	cpu := z80.New(mem)
 
-	// fn 50 (GetSetDateTime) is CP/M 3 only; should be rejected in 2.2 mode.
+	// fn 105 (Get Date and Time) is CP/M 3 only; should be rejected in 2.2 mode.
 	b22 := New("2.2", cpu, mem, nil)
-	cpu.C = 50
+	cpu.C = 105
+	cpu.SetDE(0x0100)
 	b22.Dispatch()
 	if cpu.A != 0xFF || cpu.HL() != 0xFFFF {
-		t.Errorf("2.2 mode fn50: A=%02X HL=%04X, want A=FF HL=FFFF", cpu.A, cpu.HL())
+		t.Errorf("2.2 mode fn105: A=%02X HL=%04X, want A=FF HL=FFFF", cpu.A, cpu.HL())
 	}
 
-	// fn 50 must still be dispatched in 3.0 mode (returns 0, not 0xFF).
+	// fn 105 must still be dispatched in 3.0 mode (returns 0, not 0xFF).
 	b30 := New("3.0", cpu, mem, nil)
-	cpu.C = 50
+	cpu.C = 105
+	cpu.SetDE(0x0100)
 	b30.Dispatch()
 	if cpu.A == 0xFF {
-		t.Errorf("3.0 mode fn50 returned 0xFF — should not be filtered")
+		t.Errorf("3.0 mode fn105 returned 0xFF — should not be filtered")
+	}
+
+	// fn 40 (Write Random with Zero Fill) is valid CP/M 2.2 — must not be
+	// rejected. Verifies the off-by-one sentinel fix.
+	b22b := New("2.2", cpu, mem, nil)
+	cpu.C = 40
+	cpu.SetDE(0x0100)
+	b22b.Dispatch()
+	if cpu.A == 0xFF && cpu.HL() == 0xFFFF {
+		// fn 40 with no open file legitimately returns 0xFF (file error),
+		// but not the 0xFF/0xFFFF sentinel pair that the 2.2 filter uses.
+		// Test for: it must not match the *sentinel*, which writes A=L=0xFF
+		// and HL=0xFFFF — fn 40's "file error" path writes A=0xFF but the
+		// dispatcher zeroes A before the call, so HL stays at whatever
+		// fnWriteRandomZeroFill leaves it. Accept any result that isn't
+		// the explicit sentinel pair.
+		t.Errorf("2.2 mode fn40 hit the sentinel — should be allowed")
 	}
 }
 

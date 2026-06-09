@@ -204,27 +204,29 @@ func (b *BDOS) Dispatch() {
 	case 40:
 		b.fnWriteRandomZeroFill()
 
-	// CP/M 3 extended
+	// CP/M 3 extended (numbers per cpm3_programmers_guide.pdf Appendix E)
+	case 44:
+		b.fnSetMultiSectorCount()
 	case 49:
 		b.fnSCB()
-	case 50:
-		b.fnGetSetDateTime()
-	case 60:
-		b.fnMultiSector()
 	case 98:
 		b.fnFreeBlocks()
 	case 100:
-		b.fnGetSetTime()
+		b.fnSetDirectoryLabel()
 	case 101:
-		b.fnSetPassword()
+		b.fnReturnDirectoryLabelData()
 	case 102:
-		b.fnGetSetSysPwd()
+		b.fnReadFileDateStamps()
 	case 104:
-		b.fnGetSetDirLabel()
+		b.fnSetDateTime()
 	case 105:
-		b.fnParseFilename()
+		b.fnGetDateTime()
+	case 106:
+		b.fnSetDefaultPassword()
 	case 110:
-		b.fnSetExceptionHandler()
+		b.fnGetSetOutputDelimiter()
+	case 152:
+		b.fnParseFilename()
 
 	default:
 		// Unknown function — return 0xFF (error) and log

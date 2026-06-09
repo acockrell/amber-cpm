@@ -556,8 +556,11 @@ func (b *BDOS) fnSetRandomRecord() {
 // fn98: Free Blocks — no-op (returns 0 = OK).
 func (b *BDOS) fnFreeBlocks() { b.setReturnByte(0) }
 
-// fn110: Set Exception Handler — no-op.
-func (b *BDOS) fnSetExceptionHandler() {}
+// fn110: Get/Set Output Delimiter — return the current delimiter ('$').
+// CP/M 3 lets programs change the BDOS fn 9 Print String terminator;
+// amber only honours the default, so this returns '$' regardless of
+// what the caller asks to set.
+func (b *BDOS) fnGetSetOutputDelimiter() { b.setReturnByte('$') }
 
 // ----- helpers -----
 

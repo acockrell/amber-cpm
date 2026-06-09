@@ -38,10 +38,44 @@ audited.
     the allocation fn 40 specifies.
   - Sentinel bug: 2.2 dispatch was rejecting `fn ≥ 40` outright, but
     fn 40 is valid 2.2. Cutoff is now `fn == 38 || fn == 39 || fn ≥ 41`.
-- [ ] **A.2** Audit semantic correctness of fns 0–37 against §5.2 (not
-  just presence). Spot-check return registers (A vs HL), error codes,
-  FCB state preservation. Diff vs. our implementations in
+- [x] **A.2a** Inventory CP/M 3 BDOS function table from
+  `reference/cpm-3/cpm3_programmers_guide.pdf` Appendix E and diff
+  against our dispatch. Result: 8 functions were assigned to wrong fn
+  numbers and would have produced silent corruption when period 3.0
+  software called them. Fixed assignments:
+  - fn 44 ← old `case 60: fnMultiSector` (correct fn for Set
+    Multi-Sector Count)
+  - fn 100 ← old `case 104: fnGetSetDirLabel` (Set Directory Label)
+  - fn 101 ← was misnamed `fnSetPassword`; now stub for Return
+    Directory Label Data
+  - fn 102 ← was misnamed `fnGetSetSysPwd`; now stub for Read File
+    Date Stamps and Password Mode
+  - fn 104 ← new `fnSetDateTime` stub (was missing)
+  - fn 105 ← old `case 50/100: fnGetSetDateTime/fnGetSetTime`
+    consolidated as `fnGetDateTime`
+  - fn 106 ← old `case 101: fnSetPassword` (Set Default Password)
+  - fn 110 ← was wrong `fnSetExceptionHandler`; now `fnGetSetOutputDelimiter`
+    returning the default '$' delimiter
+  - fn 152 ← old `case 105: fnParseFilename`
+  Removed old wrong assignments at fns 50 (Direct BIOS Calls — not
+  implemented, returns sentinel) and 60 (Call RSX — same).
+- [ ] **A.2b** Audit semantic correctness of fns 0–37 against §5.2
+  (not just presence). Spot-check return registers (A vs HL), error
+  codes, FCB state preservation. Diff vs. our implementations in
   `bdos/console.go`, `bdos/disk.go`, `bdos/file.go`.
+- [ ] **A.2c** Fill in the still-missing CP/M 3 functions:
+  38 (Access Drive), 39 (Free Drive), 41 (Test and Write Record),
+  42 (Lock Record), 43 (Unlock Record), 45 (Set BDOS Error Mode),
+  46 (Get Disk Free Space), 47 (Chain To Program), 48 (Flush Buffers),
+  59 (Load Overlay), 99 (Truncate File), 103 (Write File XFCB),
+  107 (Return Serial Number), 108 (Get/Set Program Return Code),
+  109 (Get/Set Console Mode), 111 (Print Block), 112 (List Block).
+  Most can start as no-op stubs that return A=0; document which need
+  real semantics for Phase B titles to run.
+- [ ] **A.2d** Fns 7 and 8 (CP/M 2.2 = Get/Set I/O Byte; CP/M 3 =
+  Auxiliary Input/Output Status) have different semantics across
+  versions. Today both are wired to our 2.2 implementation. Add a
+  3.0-mode branch.
 - [ ] **A.3** Extend `bdos/` unit tests to cover the 2.2 personality
   in isolation (most current tests don't pin a version).
 - [ ] **A.4** Add a `-trace` filter for "2.2 only" so we can spot

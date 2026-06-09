@@ -6,7 +6,17 @@ import (
 	"time"
 )
 
-// CP/M 3 extended BDOS functions (fn 60, 98, 100–110).
+// CP/M 3 extended BDOS functions.
+//
+// Function number assignments follow the CP/M Plus Programmer's Guide
+// (reference/cpm-3/cpm3_programmers_guide.pdf §3 and Appendix E):
+//
+//	44  Set Multi-Sector Count       104 Set Date and Time
+//	49  Get/Set System Control Block 105 Get Date and Time
+//	98  Free Blocks                  106 Set Default Password
+//	100 Set Directory Label          152 Parse Filename
+//	101 Return Directory Label Data
+//	102 Read File Date Stamps and Password Mode
 
 // multiSectorCount is the current multi-sector I/O count (1–16 sectors).
 var multiSectorCount = 1
@@ -107,37 +117,9 @@ func (b *BDOS) scbRead(offset byte) byte {
 	return 0
 }
 
-// fn50: Get/Set Date and Time (CP/M Plus standard)
-// DE = address of 5-byte date/time structure:
-//   bytes 0-1: days since Dec 31, 1977 (little-endian word)
-//   byte 2:    hour (BCD)
-//   byte 3:    minute (BCD)
-//   byte 4:    second (BCD)
-// HL=0 → GET (fill structure); HL≠0 → SET (read structure, ignored in emulator)
-func (b *BDOS) fnGetSetDateTime() {
-	now := time.Now()
-	days := cpmDays(now)
-	addr := b.de()
-
-	// B=0xFF → GET (fill DE buffer with current time)
-	// B=other → SET (read DE buffer as new time, ignored in emulator)
-	if b.cpu.B == 0xFF {
-		b.mem.Write(addr, byte(days))
-		b.mem.Write(addr+1, byte(days>>8))
-		b.mem.Write(addr+2, toBCD(now.Hour()))
-		b.mem.Write(addr+3, toBCD(now.Minute()))
-		b.mem.Write(addr+4, toBCD(now.Second()))
-		if b.Trace {
-			fmt.Fprintf(os.Stderr, "  fn50 GET → addr=0x%04X days=%d (0x%04X) time=%02X:%02X:%02X\n",
-				addr, days, days, toBCD(now.Hour()), toBCD(now.Minute()), toBCD(now.Second()))
-		}
-	}
-	b.setReturnByte(0)
-}
-
-// fn60: Set/Get Multi-Sector Count
+// fn44: Set Multi-Sector Count
 // If E=0, return current count in A. Otherwise set count to E (1–16).
-func (b *BDOS) fnMultiSector() {
+func (b *BDOS) fnSetMultiSectorCount() {
 	if b.cpu.E == 0 {
 		b.setReturnByte(byte(multiSectorCount))
 	} else {
@@ -154,42 +136,50 @@ func (b *BDOS) fnMultiSector() {
 }
 
 // fn98: Free Blocks — returns 0 (no space accounting yet).
-// Already handled in dispatcher as a stub; kept here for completeness.
+// Implemented as a stub in bdos/file.go for proximity to other file ops.
 
-// fn100: Get/Set Date and Time
-// DE → address of 6-byte date/time buffer:
-//   [day_lo][day_hi][hour_bcd][min_bcd][sec_bcd][reserved]
-// If all zero, get time (fill buffer). Otherwise set time (ignored in emulator).
-func (b *BDOS) fnGetSetTime() {
-	addr := b.de()
-	// Check if caller wants to get time (buffer starts with 0x00 0x00)
-	d0 := b.mem.Read(addr)
-	d1 := b.mem.Read(addr + 1)
-	if d0 == 0 && d1 == 0 {
-		// Return current time in CP/M 3 format
-		now := time.Now()
-		days := cpmDays(now)
-		b.mem.Write(addr, byte(days))
-		b.mem.Write(addr+1, byte(days>>8))
-		b.mem.Write(addr+2, toBCD(now.Hour()))
-		b.mem.Write(addr+3, toBCD(now.Minute()))
-		b.mem.Write(addr+4, toBCD(now.Second()))
-		b.mem.Write(addr+5, 0)
-	}
-	// If non-zero, caller is setting time — silently ignore.
+// fn100: Set Directory Label — stub.
+func (b *BDOS) fnSetDirectoryLabel() { b.setReturnByte(0) }
+
+// fn101: Return Directory Label Data — stub returning 0 (no label).
+func (b *BDOS) fnReturnDirectoryLabelData() { b.setReturnByte(0) }
+
+// fn102: Read File Date Stamps and Password Mode — stub.
+func (b *BDOS) fnReadFileDateStamps() { b.setReturnByte(0) }
+
+// fn104: Set Date and Time
+// DE → 5-byte buffer with the new date/time. Amber doesn't propagate
+// time changes to the host clock, so this is a no-op.
+func (b *BDOS) fnSetDateTime() {
 	b.setReturnByte(0)
 }
 
-// fn101: Set Default Drive/User Password — stub.
-func (b *BDOS) fnSetPassword() { b.setReturnByte(0) }
+// fn105: Get Date and Time
+// DE → address of 5-byte date/time buffer to fill:
+//   bytes 0-1: days since Dec 31, 1977 (little-endian word)
+//   byte 2:    hour (BCD)
+//   byte 3:    minute (BCD)
+//   byte 4:    second (BCD)
+func (b *BDOS) fnGetDateTime() {
+	now := time.Now()
+	days := cpmDays(now)
+	addr := b.de()
+	b.mem.Write(addr, byte(days))
+	b.mem.Write(addr+1, byte(days>>8))
+	b.mem.Write(addr+2, toBCD(now.Hour()))
+	b.mem.Write(addr+3, toBCD(now.Minute()))
+	b.mem.Write(addr+4, toBCD(now.Second()))
+	if b.Trace {
+		fmt.Fprintf(os.Stderr, "  fn105 GET → addr=0x%04X days=%d (0x%04X) time=%02X:%02X:%02X\n",
+			addr, days, days, toBCD(now.Hour()), toBCD(now.Minute()), toBCD(now.Second()))
+	}
+	b.setReturnByte(0)
+}
 
-// fn102: Get/Set System Default Passwords — stub.
-func (b *BDOS) fnGetSetSysPwd() { b.setReturnByte(0) }
+// fn106: Set Default Password — stub.
+func (b *BDOS) fnSetDefaultPassword() { b.setReturnByte(0) }
 
-// fn104: Get/Set Directory Label — stub.
-func (b *BDOS) fnGetSetDirLabel() { b.setReturnByte(0) }
-
-// fn105: Parse Filename Token
+// fn152: Parse Filename Token
 // DE → command-line pointer; parses next filename token into FCB at HL.
 // Returns HL = pointer past parsed token, or 0xFFFF on error.
 // Minimal implementation: copies next whitespace-delimited token into the FCB.
