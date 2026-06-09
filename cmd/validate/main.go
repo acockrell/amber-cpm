@@ -1,0 +1,243 @@
+// validate runs scripted CP/M scenarios against the amber binary and
+// diffs their stdout against golden snapshots. Each scenario is a
+// TOML file under validation/cases/.
+//
+// Usage:
+//
+//	go run ./cmd/validate              # run all cases
+//	go run ./cmd/validate name1 name2  # run named cases only
+//	go run ./cmd/validate -update      # rewrite goldens from current output
+//	go run ./cmd/validate -binary ./build/amber
+package main
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+type Case struct {
+	Name       string   `toml:"name"`
+	Config     string   `toml:"config"`
+	Input      string   `toml:"input"`
+	Golden     string   `toml:"golden"`
+	TimeoutSec int      `toml:"timeout_sec"`
+	StripANSI  bool     `toml:"strip_ansi"`
+	Contains   []string `toml:"contains"`
+	SkipReason string   `toml:"skip"`
+
+	specPath string
+}
+
+// ansiRE matches CSI sequences (ESC [ ... letter), simple ESC sequences,
+// and bare CR; the harness preserves \n so line structure stays diff-able.
+var ansiRE = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-Za-z]|\x1b[=>78HM]|\r")
+
+func stripANSI(b []byte) []byte {
+	return ansiRE.ReplaceAll(b, nil)
+}
+
+func loadCase(path string) (*Case, error) {
+	var c Case
+	if _, err := toml.DecodeFile(path, &c); err != nil {
+		return nil, err
+	}
+	if c.Name == "" {
+		c.Name = strings.TrimSuffix(filepath.Base(path), ".toml")
+	}
+	if c.TimeoutSec == 0 {
+		c.TimeoutSec = 15
+	}
+	if c.Golden == "" {
+		c.Golden = filepath.Join("validation", "golden", c.Name+".out")
+	}
+	c.specPath = path
+	return &c, nil
+}
+
+func discoverCases(dir string) ([]*Case, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []*Case
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".toml") {
+			continue
+		}
+		c, err := loadCase(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+		}
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func runCase(binary string, c *Case) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(c.TimeoutSec)*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, binary, "-config", c.Config)
+	cmd.Stdin = strings.NewReader(c.Input)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		return out.Bytes(), fmt.Errorf("timeout after %ds", c.TimeoutSec)
+	}
+	// CCP exits 0 on EOF; -run path exits 0 on HLT. Non-zero is a real failure.
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return out.Bytes(), fmt.Errorf("exit %d", ee.ExitCode())
+		}
+		return out.Bytes(), err
+	}
+	return out.Bytes(), nil
+}
+
+type result struct {
+	name   string
+	status string // PASS / FAIL / SKIP
+	detail string
+}
+
+func compare(c *Case, got []byte, update bool) result {
+	if c.SkipReason != "" {
+		return result{c.Name, "SKIP", c.SkipReason}
+	}
+
+	view := got
+	if c.StripANSI {
+		view = stripANSI(got)
+	}
+
+	if update {
+		if err := os.MkdirAll(filepath.Dir(c.Golden), 0o755); err != nil {
+			return result{c.Name, "FAIL", "mkdir golden: " + err.Error()}
+		}
+		if err := os.WriteFile(c.Golden, view, 0o644); err != nil {
+			return result{c.Name, "FAIL", "write golden: " + err.Error()}
+		}
+		return result{c.Name, "PASS", "golden updated (" + fmtBytes(len(view)) + ")"}
+	}
+
+	for _, sub := range c.Contains {
+		if !bytes.Contains(view, []byte(sub)) {
+			return result{c.Name, "FAIL", fmt.Sprintf("missing substring %q", sub)}
+		}
+	}
+
+	if _, err := os.Stat(c.Golden); err == nil {
+		want, err := os.ReadFile(c.Golden)
+		if err != nil {
+			return result{c.Name, "FAIL", "read golden: " + err.Error()}
+		}
+		if !bytes.Equal(view, want) {
+			return result{c.Name, "FAIL", fmt.Sprintf("output != %s (got %s, want %s)", c.Golden, fmtBytes(len(view)), fmtBytes(len(want)))}
+		}
+	} else if len(c.Contains) == 0 {
+		return result{c.Name, "FAIL", "no golden file and no contains[] — run -update to seed"}
+	}
+
+	return result{c.Name, "PASS", ""}
+}
+
+func fmtBytes(n int) string { return fmt.Sprintf("%dB", n) }
+
+func main() {
+	binary := flag.String("binary", "./build/amber", "path to amber binary")
+	casesDir := flag.String("cases", "validation/cases", "directory of .toml case specs")
+	update := flag.Bool("update", false, "rewrite golden snapshots from current output")
+	verbose := flag.Bool("v", false, "print captured output on FAIL")
+	flag.Parse()
+
+	if _, err := os.Stat(*binary); err != nil {
+		fmt.Fprintf(os.Stderr, "binary %s not found — run `make build` first\n", *binary)
+		os.Exit(2)
+	}
+
+	all, err := discoverCases(*casesDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "discover: %v\n", err)
+		os.Exit(2)
+	}
+
+	selected := all
+	if flag.NArg() > 0 {
+		want := map[string]bool{}
+		for _, a := range flag.Args() {
+			want[a] = true
+		}
+		selected = selected[:0]
+		for _, c := range all {
+			if want[c.Name] {
+				selected = append(selected, c)
+			}
+		}
+	}
+
+	if len(selected) == 0 {
+		fmt.Fprintln(os.Stderr, "no cases to run")
+		os.Exit(2)
+	}
+
+	var pass, fail, skip int
+	for _, c := range selected {
+		if c.SkipReason != "" {
+			r := result{c.Name, "SKIP", c.SkipReason}
+			printResult(r, nil, false)
+			skip++
+			continue
+		}
+		got, err := runCase(*binary, c)
+		var r result
+		if err != nil {
+			r = result{c.Name, "FAIL", err.Error()}
+		} else {
+			r = compare(c, got, *update)
+		}
+		printResult(r, got, *verbose && r.status == "FAIL")
+		switch r.status {
+		case "PASS":
+			pass++
+		case "FAIL":
+			fail++
+		case "SKIP":
+			skip++
+		}
+	}
+
+	fmt.Printf("\n%d passed, %d failed, %d skipped (of %d)\n", pass, fail, skip, len(selected))
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
+
+func printResult(r result, captured []byte, dump bool) {
+	tag := r.status
+	if r.detail != "" {
+		fmt.Printf("[%s] %s — %s\n", tag, r.name, r.detail)
+	} else {
+		fmt.Printf("[%s] %s\n", tag, r.name)
+	}
+	if dump && len(captured) > 0 {
+		fmt.Println("--- captured output ---")
+		_, _ = io.Copy(os.Stdout, bytes.NewReader(captured))
+		fmt.Println("\n--- end ---")
+	}
+}

@@ -1,0 +1,7 @@
+name        = "turbo-pascal-3"
+config      = "configs/turbo-pascal-3.toml"
+input       = "TURBO\nN\nQ\nBYE\n"
+timeout_sec = 20
+strip_ansi  = true
+contains    = ["TURBO", "Pascal"]
+skip        = "needs Turbo Pascal 3.x disk image (see PLAN.md B.2)"

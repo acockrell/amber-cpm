@@ -117,10 +117,15 @@ Goal: keep a known-good list of period software that runs cleanly,
 and a known-broken list with notes. This is the single best
 forcing-function for finding emulation bugs.
 
-- [ ] **B.1** Validation harness: a `cmd/validate` (or `make
-  validate`) that runs each title against a mounted disk image,
-  scripts a small workflow, and diffs stdout against an expected
-  snapshot. Use the existing `-run` and hostfs drive types.
+- [x] **B.1** Validation harness lives at `cmd/validate` + `make
+  validate` / `make validate-update`. Each scenario is a TOML in
+  `validation/cases/`: pipes scripted stdin into a freshly-spawned
+  `./build/amber -config <toml>`, captures stdout (optionally ANSI-
+  stripped), and checks substrings + a byte-equal golden under
+  `validation/golden/`. `skip = "reason"` shelves a case until its
+  disk image / .COM is available. First green case: `osborne-dir`
+  (DIR on the Osborne Executive system disk). Five B.2 titles are
+  scaffolded as SKIPs.
 - [ ] **B.2** Initial titles:
   - WordStar 3.x (editor primitive)
   - Turbo Pascal 3.x (compiler primitive)

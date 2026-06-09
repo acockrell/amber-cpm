@@ -1,0 +1,7 @@
+name        = "mbasic"
+config      = "configs/mbasic.toml"
+input       = "MBASIC\nPRINT 2+2\nSYSTEM\nBYE\n"
+timeout_sec = 15
+strip_ansi  = true
+contains    = ["BASIC", " 4 "]
+skip        = "needs MBASIC.COM on a mounted disk (see PLAN.md B.2)"

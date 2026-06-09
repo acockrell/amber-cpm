@@ -1,0 +1,7 @@
+name        = "dbase-ii"
+config      = "configs/dbase-ii.toml"
+input       = "DBASE\nQUIT\nBYE\n"
+timeout_sec = 20
+strip_ansi  = true
+contains    = ["dBASE", "."]
+skip        = "needs dBase II disk image (see PLAN.md B.2; partial real-disk confirmation already exists)"

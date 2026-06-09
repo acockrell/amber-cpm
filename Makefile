@@ -4,7 +4,7 @@ GOFLAGS   := -trimpath
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build build-tools test test-v lint fmt vet tidy clean run zexall
+.PHONY: help build build-tools test test-v lint fmt vet tidy clean run zexall validate validate-update
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make \033[36m<target>\033[0m\n\nTargets:\n"} \
@@ -16,7 +16,7 @@ build-amber: ## Build the main emulator binary
 	go build $(GOFLAGS) -o $(BINARY) .
 
 build-tools: ## Build all tools in the cmd directory
-	@for tool in diskinfo extract runtrace; do \
+	@for tool in diskinfo extract runtrace validate; do \
 		echo "Building $$tool..."; \
 		go build $(GOFLAGS) -o $(BUILD_DIR)/$$tool ./cmd/$$tool; \
 	done
@@ -48,3 +48,9 @@ run: build-amber ## Build and run with default config
 
 zexall: build-amber ## Run Zexall Z80 validation suite (~10 min)
 	./$(BINARY) -run testdata/zexall.com
+
+validate: build-amber ## Run period-software validation matrix (cmd/validate)
+	go run ./cmd/validate -binary $(BINARY)
+
+validate-update: build-amber ## Rewrite golden snapshots from current output
+	go run ./cmd/validate -binary $(BINARY) -update

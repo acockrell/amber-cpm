@@ -1,0 +1,6 @@
+name        = "osborne-dir"
+config      = "osborne.toml"
+input       = "DIR\nBYE\n"
+timeout_sec = 10
+strip_ansi  = true
+contains    = ["PIP", "CPM3", "SHOW", "COPY"]
