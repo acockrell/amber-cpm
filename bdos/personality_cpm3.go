@@ -66,16 +66,35 @@ func NewCPM3() *Personality {
 	p.Table[40] = (*BDOS).fnWriteRandomZeroFill
 
 	// CP/M 3 extensions.
+	p.Table[38] = (*BDOS).fnAccessDrive
+	p.Table[39] = (*BDOS).fnFreeDrive
+	p.Table[41] = (*BDOS).fnTestAndWriteRecord
+	p.Table[42] = (*BDOS).fnLockRecord
+	p.Table[43] = (*BDOS).fnUnlockRecord
 	p.Table[44] = (*BDOS).fnSetMultiSectorCount
+	p.Table[45] = (*BDOS).fnSetBDOSErrorMode
+	p.Table[46] = (*BDOS).fnGetDiskFreeSpace
+	p.Table[47] = (*BDOS).fnChainToProgram
+	p.Table[48] = (*BDOS).fnFlushBuffers
 	p.Table[49] = (*BDOS).fnSCB
+	// 50 (Direct BIOS Calls), 59 (Load Overlay), 60 (Call RSX) deliberately
+	// left nil — these require banked-call plumbing that amber doesn't yet
+	// implement. Sentinel makes period software detect "not supported".
 	p.Table[98] = (*BDOS).fnFreeBlocks
+	p.Table[99] = (*BDOS).fnTruncateFile
 	p.Table[100] = (*BDOS).fnSetDirectoryLabel
 	p.Table[101] = (*BDOS).fnReturnDirectoryLabelData
 	p.Table[102] = (*BDOS).fnReadFileDateStamps
+	p.Table[103] = (*BDOS).fnWriteFileXFCB
 	p.Table[104] = (*BDOS).fnSetDateTime
 	p.Table[105] = (*BDOS).fnGetDateTime
 	p.Table[106] = (*BDOS).fnSetDefaultPassword
+	p.Table[107] = (*BDOS).fnReturnSerialNumber
+	p.Table[108] = (*BDOS).fnGetSetProgramReturnCode
+	p.Table[109] = (*BDOS).fnGetSetConsoleMode
 	p.Table[110] = (*BDOS).fnGetSetOutputDelimiter
+	p.Table[111] = (*BDOS).fnPrintBlock
+	p.Table[112] = (*BDOS).fnListBlock
 	p.Table[152] = (*BDOS).fnParseFilename
 
 	return p

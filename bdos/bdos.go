@@ -34,6 +34,11 @@ type BDOS struct {
 	// warmBoot is called when the system should restart the CCP
 	warmBoot func()
 
+	// CP/M 3 program-visible state stored across BDOS calls.
+	errorMode         byte   // fn 45 — 0xFE return-and-display, 0xFF return-only, else display+abort
+	programReturnCode uint16 // fn 108
+	consoleMode       uint16 // fn 109
+
 	// Trace logs every BDOS call to stderr when true
 	Trace bool
 }

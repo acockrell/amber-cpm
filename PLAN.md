@@ -63,15 +63,19 @@ audited.
   (not just presence). Spot-check return registers (A vs HL), error
   codes, FCB state preservation. Diff vs. our implementations in
   `bdos/console.go`, `bdos/disk.go`, `bdos/file.go`.
-- [ ] **A.2c** Fill in the still-missing CP/M 3 functions:
-  38 (Access Drive), 39 (Free Drive), 41 (Test and Write Record),
-  42 (Lock Record), 43 (Unlock Record), 45 (Set BDOS Error Mode),
-  46 (Get Disk Free Space), 47 (Chain To Program), 48 (Flush Buffers),
-  59 (Load Overlay), 99 (Truncate File), 103 (Write File XFCB),
-  107 (Return Serial Number), 108 (Get/Set Program Return Code),
-  109 (Get/Set Console Mode), 111 (Print Block), 112 (List Block).
-  Most can start as no-op stubs that return A=0; document which need
-  real semantics for Phase B titles to run.
+- [x] **A.2c** Fill in the still-missing CP/M 3 functions. Implemented
+  as 16 new handlers grouped in `bdos/cpm3.go`:
+  - **Drive/file:** 38, 39, 41, 42, 43, 45, 46, 47, 48
+  - **File extensions:** 99, 103
+  - **Misc:** 107, 108, 109
+  - **Block I/O:** 111, 112
+
+  Cheap-to-do-properly impls (not stubs): fn 46 (free space from DPB),
+  fn 47 (copy command tail + warm boot), fn 108/109 (state-backed
+  get/set), fn 111 (loop CONOUT). Rest are 🟡 stubs returning A=0.
+
+  **Still deferred:** fn 50 (Direct BIOS Calls), 59 (Load Overlay),
+  60 (Call RSX) — all banked-call gateways; belong to Phase E.
 - [ ] **A.2d** Fns 7 and 8 (CP/M 2.2 = Get/Set I/O Byte; CP/M 3 =
   Auxiliary Input/Output Status) have different semantics across
   versions. Today both are wired to our 2.2 implementation. Add a
