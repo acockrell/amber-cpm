@@ -4,12 +4,8 @@ go 1.26.4
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/acockrell/amber-z80 v0.0.0-00010101000000-000000000000
+	github.com/acockrell/amber-z80 v0.1.1-0.20260608003454-05e216fef937
 	golang.org/x/term v0.43.0
 )
 
 require golang.org/x/sys v0.44.0 // indirect
-
-// Local development. Once amber-z80 has tagged releases, remove this and pin a
-// version via `go get github.com/acockrell/amber-z80@vX.Y.Z`.
-replace github.com/acockrell/amber-z80 => ../amber-z80

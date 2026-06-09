@@ -6,6 +6,9 @@ package bdos
 import (
 	"fmt"
 	"os"
+	"reflect"
+	"runtime"
+	"strings"
 
 	"github.com/acockrell/amber-cpm/bios"
 	"github.com/acockrell/amber-z80"
@@ -133,9 +136,32 @@ func (b *BDOS) Dispatch() {
 	}
 
 	if b.Trace {
-		fmt.Fprintf(os.Stderr, "BDOS fn%-3d  DE=%04X BC=%04X → A=%02X\n",
-			fn, enteringDE, enteringBC, b.cpu.A)
+		fmt.Fprintf(os.Stderr, "BDOS fn%-3d %-22s  DE=%04X BC=%04X → A=%02X\n",
+			fn, b.fnName(fn), enteringDE, enteringBC, b.cpu.A)
 	}
+}
+
+// fnName returns the canonical handler name for fn, e.g. "fnConsoleOutput".
+// Reads the personality's dispatch table via runtime reflection so the trace
+// stays in sync with whatever each personality wires up — no parallel name
+// table to keep aligned.
+func (b *BDOS) fnName(fn int) string {
+	h := b.personality.Table[fn]
+	if h == nil {
+		return "(sentinel)"
+	}
+	pc := reflect.ValueOf(h).Pointer()
+	fi := runtime.FuncForPC(pc)
+	if fi == nil {
+		return ""
+	}
+	name := fi.Name()
+	// Trim "github.com/.../bdos.(*BDOS).fnFoo-fm" → "fnFoo".
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.TrimSuffix(name, "-fm")
+	return name
 }
 
 // setReturnByte sets A and L to val (common 8-bit return convention).

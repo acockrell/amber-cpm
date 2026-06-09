@@ -130,10 +130,14 @@ func (r *InputRouter) route(b byte) {
 	}
 }
 
-// ReadByte blocks until a byte is available from stdin.
+// NextByte blocks until a byte is available from stdin.
 // If Ctrl+\ or Alt+M is pressed, the registered callback is invoked
-// synchronously and ReadByte continues waiting for a normal byte.
-func (r *InputRouter) ReadByte() byte {
+// synchronously and NextByte continues waiting for a normal byte.
+//
+// Renamed from ReadByte to avoid colliding with io.ByteReader, whose
+// interface signature is `ReadByte() (byte, error)` — go vet's
+// stdmethods check flagged the mismatch.
+func (r *InputRouter) NextByte() byte {
 	for {
 		select {
 		case b := <-r.ch:

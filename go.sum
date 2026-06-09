@@ -1,5 +1,7 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
+github.com/acockrell/amber-z80 v0.1.1-0.20260608003454-05e216fef937 h1:6n42EHbnkZcbDWnyo4o9TFrdT8HDtIX9/RRVcV+HkXY=
+github.com/acockrell/amber-z80 v0.1.1-0.20260608003454-05e216fef937/go.mod h1:3DgfKPCmVCjZl+0zuMOPoqchsBu/td/VANp9UkG/RHY=
 golang.org/x/sys v0.44.0 h1:ildZl3J4uzeKP07r2F++Op7E9B29JRUy+a27EibtBTQ=
 golang.org/x/sys v0.44.0/go.mod h1:4GL1E5IUh+htKOUEOaiffhrAeqysfVGipDYzABqnCmw=
 golang.org/x/term v0.43.0 h1:S4RLU2sB31O/NCl+zFN9Aru9A/Cq2aqKpTZJ6B+DwT4=

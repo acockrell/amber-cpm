@@ -159,7 +159,7 @@ func (b *BDOS) readChar() byte {
 		return pendingChar
 	}
 	if globalInputRouter != nil {
-		return globalInputRouter.ReadByte()
+		return globalInputRouter.NextByte()
 	}
 	return rawReadByte()
 }
@@ -214,7 +214,7 @@ func (b *BDOS) readLine(maxLen int) []byte {
 
 	var buf []byte
 	for {
-		ch := globalInputRouter.ReadByte()
+		ch := globalInputRouter.NextByte()
 		switch ch {
 		case '\r', '\n':
 			consoleWrite("\r\n")
