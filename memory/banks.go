@@ -42,9 +42,53 @@ func (b *Banks) LoadBank(bank int, addr uint16, data []byte) {
 	copy(b.banks[bank&(NumBanks-1)][addr:], data)
 }
 
-// SyncCommon mirrors the system page (0x0000–0x00FF) from bank 0 into all banks.
+// LoadActive loads data into the currently-active bank.
+func (b *Banks) LoadActive(addr uint16, data []byte) {
+	copy(b.banks[b.active][addr:], data)
+}
+
+// ActiveSlice returns a writable view into the active bank. The slice
+// aliases the underlying array; callers must NOT retain it across a
+// Select() call.
+func (b *Banks) ActiveSlice(addr uint16, length int) []byte {
+	return b.banks[b.active][addr : int(addr)+length]
+}
+
+// MoveBank copies count bytes from (srcBank, src) to (dstBank, dst).
+// Backs the CP/M 3 BIOS MOVE entry and BDOS fn 50's bank-aware move.
+// Overlapping regions within the same bank are handled correctly.
+func (b *Banks) MoveBank(dstBank int, dst uint16, srcBank int, src uint16, count int) {
+	if count <= 0 {
+		return
+	}
+	dstB := dstBank & (NumBanks - 1)
+	srcB := srcBank & (NumBanks - 1)
+	if dstB == srcB && dst > src && int(dst) < int(src)+count {
+		// Overlap forward — copy backwards.
+		for i := count - 1; i >= 0; i-- {
+			b.banks[dstB][int(dst)+i] = b.banks[srcB][int(src)+i]
+		}
+		return
+	}
+	for i := 0; i < count; i++ {
+		b.banks[dstB][int(dst)+i] = b.banks[srcB][int(src)+i]
+	}
+}
+
+// SyncCommon mirrors regions that every bank must agree on from bank 0
+// into all other banks:
+//
+//   - 0x0000–0x00FF: system page (warm-boot JP at 0x0000, CALL-5 BDOS
+//     trap at 0x0005, IOBYTE at 0x0003, drive/user at 0x0004, DMA at
+//     0x0080, default FCBs at 0x005C / 0x006C, command tail).
+//   - 0xE000–0xE100: BIOS jump table installed by `bios.Init`. Without
+//     this, a program that runs in bank ≠ 0 lands on zeros when it
+//     JPs to the BIOS entry vector.
+//
+// Call once after bios.Init has populated bank 0.
 func (b *Banks) SyncCommon() {
 	for i := 1; i < NumBanks; i++ {
 		copy(b.banks[i][:0x100], b.banks[0][:0x100])
+		copy(b.banks[i][0xE000:0xE100], b.banks[0][0xE000:0xE100])
 	}
 }

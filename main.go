@@ -52,7 +52,12 @@ func main() {
 	}
 
 	// --- Emulator core ---
-	mem := memory.New()
+	var mem *memory.Memory
+	if profile, ok := config.GetMachine(cfg.Machine); ok && profile.Banked {
+		mem = memory.NewBanked()
+	} else {
+		mem = memory.New()
+	}
 	z80  := z80.New(mem)
 	z80.Reset()
 
@@ -134,6 +139,20 @@ func main() {
 	h.CONST    = func() byte { return b.ConsoleStatus() }
 	h.CONIN    = func() byte { return b.ConsoleIn() }
 	h.CONOUT   = func(ch byte) { b.ConsoleOut(ch) }
+
+	// Bank wiring: SELMEM swaps the CPU-visible bank atomically; SETBNK
+	// stages the source bank for the next MOVE; MOVE does the cross-bank
+	// memcpy. Only installed when the profile is Banked — non-Executive
+	// machines never see these handlers and behave bit-identically to the
+	// pre-banks path.
+	if banks := mem.Banks(); banks != nil {
+		moveSrcBank := 0
+		h.SELMEM = func(bank int) { banks.Select(bank) }
+		h.SETBNK = func(bank int) { moveSrcBank = bank }
+		h.MOVE = func(dst, src uint16, count int) {
+			banks.MoveBank(banks.Active(), dst, moveSrcBank, src, count)
+		}
+	}
 	// HLE BIOS install is deferred to per-mode dispatch below — the real-disk
 	// boot path installs its own (CP/M 2.2) personality at the machine's
 	// BIOS base and overwrites the CALL-5 trap.
@@ -187,6 +206,15 @@ func main() {
 		os.Exit(130)
 	}()
 
+	// syncCommon mirrors the page-0 traps and the BIOS jump table
+	// across every bank, so a program running in bank ≠ 0 still finds
+	// its OUT-trap stubs. Called after every bios.Init.
+	syncCommon := func() {
+		if banks := mem.Banks(); banks != nil {
+			banks.SyncCommon()
+		}
+	}
+
 	switch {
 	case *comFile != "":
 		if screen.Active() {
@@ -194,6 +222,7 @@ func main() {
 		}
 		fmt.Fprintf(os.Stderr, "amber CP/M %s — %s\n", cfg.CPMVersion, cfg.Machine)
 		bios.Init(mem, z80, h)
+		syncCommon()
 		installTap()
 		runCOM(z80, mem, *comFile)
 
@@ -208,6 +237,7 @@ func main() {
 
 	default:
 		bios.Init(mem, z80, h)
+		syncCommon()
 		installTap()
 		shell.Run()
 	}

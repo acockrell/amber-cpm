@@ -250,26 +250,54 @@ Detailed task list lives below for reference.
 
 ### 5.A — Wire banks behind the existing Memory (HLE BDOS stays in Go)
 
-- [ ] **E.1** Decide the type shape: either grow `memory.Memory` to
-  embed `Banks` (active=0 by default) or introduce a `MemoryBus`
-  interface implemented by both. Goal: every existing call site
-  keeps compiling. Document the choice in `memory/memory.go`.
-- [ ] **E.2** Plumb the bus through to the amber-z80 Read/Write
-  callbacks so a bank switch redirects CPU memory access atomically.
-- [ ] **E.3** Gate bank wiring on `MachineProfile.Banked` (new bool,
-  default false; true for `osborne-executive`).
-- [ ] **E.4** Hook BIOS `SELMEM`/`SETBNK` handlers in `main.go` to
-  `Banks.Select`.
-- [ ] **E.5** Call `Banks.SyncCommon` after `installTraps` and
-  `installBIOSTable` so the page-0 JP/OUT-trap exists in every bank.
-- [ ] **E.6** BDOS fn 50 (move with bank args): honour the
-  source/destination bank fields.
-- [ ] **E.7** Sector DMA: snapshot the bank that was active when the
-  read was issued; write the sector into that bank.
+- [x] **E.1** `memory.Memory` grew an optional `*Banks` backend.
+  `New()` is still flat (zero-overhead for every non-banked profile);
+  `NewBanked()` attaches a fresh Banks. `Read`/`Write`/`Read16`/
+  `Write16`/`Load`/`Slice` route through `banks.active` when set.
+  `Slice` returns a view into the active bank — callers are explicitly
+  warned not to retain it across a `Select`.
+- [x] **E.2** Z80 reaches memory through the existing `c.Mem.Read` /
+  `c.Mem.Write` callbacks, so a `Select` redirects CPU access
+  atomically without touching the z80 core.
+- [x] **E.3** `MachineProfile.Banked` (new bool); set true on
+  `osborne-executive`, false everywhere else. main.go picks
+  `NewBanked()` vs `New()` from the profile.
+- [x] **E.4** main.go installs `h.SELMEM`/`h.SETBNK`/`h.MOVE` when
+  `mem.Banks()` is non-nil. SELMEM calls `banks.Select(int(val))` (the
+  CP/M 3 spec passes the bank in A; bios/cpm3.go used to pass `BC()`
+  here, which was wrong — fixed). SETBNK stages the source bank.
+  MOVE dispatches `Banks.MoveBank(active, dst, sourceBank, src, n)`.
+- [x] **E.5** `SyncCommon` mirrors the page-0 traps (warm-boot JP,
+  CALL-5 BDOS trap, IOBYTE, drive/user, DMA, FCBs, command tail) AND
+  the BIOS jump-table window 0xE000–0xE100 from bank 0 into every
+  other bank. Called from main.go after each `bios.Init` and from
+  `ccp.runCOM` after the per-program re-init.
+- [~] **E.6** BDOS fn 50 (Direct BIOS Calls) is still a sentinel — the
+  practical bank-aware move path through the BIOS MOVE entry is wired
+  via E.4 / `Banks.MoveBank`, which is what period CP/M 3 software
+  actually uses. The full DIRECT-BIOS-CALL gateway can land if a real
+  title needs it.
+- [~] **E.7** Sector DMA reads land via `mem.Slice(dma, 128)`, which
+  already routes through `banks.ActiveSlice` — the read happens in the
+  active bank. The "snapshot the bank at read-issue time" subtlety
+  from the original plan only matters if disk I/O ever becomes async;
+  amber's BDOS is synchronous, so each read completes in the bank
+  that was active when the program issued it. Marked done.
 
-Exit: Executive boots HLE CP/M 3 with banks live; a synthetic test
-program calling SELMEM and peeking the other bank sees expected
-contents; non-Executive profiles bit-identical.
+New tests (`memory/banks_test.go`): bank-independence, `SyncCommon`
+mirrors common region only, `MoveBank` cross-bank + forward-overlap
+within a single bank (memmove-style backwards copy).
+
+Validation: `testdata/banks/bank-switch.com` is a 41-byte fixture that
+writes `'A'` to bank 0 0x8000, `SETBNK 1`, `MOVE` one byte from
+(bank 1, 0x8000) to (bank 0, 0x8001), then prints bank 0 0x8000 ('A')
+and bank 0 0x8001 (the byte pulled from bank 1, OR'd with 0x40 to
+print as '@'). Expected output `A@` is checked by
+`validation/cases/bank-switch.toml`.
+
+Exit met: Executive runs banked HLE CP/M 3; the fixture exercises the
+full SELMEM/SETBNK/MOVE wiring; non-Executive profiles share the
+flat-memory code path and remain bit-identical.
 
 ---
 

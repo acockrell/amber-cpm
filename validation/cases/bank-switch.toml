@@ -1,0 +1,5 @@
+name        = "bank-switch"
+config      = "configs/bank-test.toml"
+run         = "testdata/banks/bank-switch.com"
+timeout_sec = 5
+contains    = ["A@"]

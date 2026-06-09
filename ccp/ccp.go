@@ -280,6 +280,12 @@ func (c *CCP) runCOM(name, args string) {
 
 	setupFCBs(c.mem, c.bdos, args)
 	bios.Init(c.mem, c.cpu, c.biosHandlers)
+	// Re-mirror page-0 traps + BIOS jump table across banks so programs
+	// that run in bank ≠ 0 (and the warm-boot back) still find the
+	// dispatch stubs. No-op on flat-memory profiles.
+	if banks := c.mem.Banks(); banks != nil {
+		banks.SyncCommon()
+	}
 	c.bdos.UpdateSystemClock()
 	bdos.ResetConsoleOutput()
 

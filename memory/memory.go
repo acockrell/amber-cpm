@@ -9,25 +9,62 @@ type Memory struct {
 	// memory-mapped video layer to mirror Osborne video RAM writes
 	// (0xF000–0xFFFF) to the host terminal. Nil means no hook installed.
 	writeHook func(addr uint16, val byte)
+
+	// Optional banked backend. When non-nil, Read/Write route through
+	// banks.active so a SELMEM/SETBNK bank switch redirects CPU memory
+	// access atomically — no swap of the underlying array, no aliasing
+	// hazards in the middle of an instruction. When nil, the flat
+	// `data` array is the canonical store. Set via SetBanks; defaults
+	// to nil so non-banked machines (osborne-1, osborne-1a, kaypro,
+	// generic, …) behave bit-identically to the pre-banks code.
+	banks *Banks
 }
 
 func New() *Memory { return &Memory{} }
+
+// NewBanked returns a Memory whose Read/Write route through a fresh
+// *Banks backend. The flat `data` array is unused in this mode.
+// Callers needing direct bank operations (`LoadBank`, `SyncCommon`)
+// reach the Banks via `Memory.Banks()`.
+func NewBanked() *Memory {
+	m := &Memory{}
+	m.banks = NewBanks()
+	return m
+}
+
+// SetBanks attaches a banked backend (or detaches with nil).
+// Existing flat data is NOT migrated — callers that flip this mid-run
+// are responsible for repopulating bank 0 if needed. Real use is
+// once-at-startup based on the machine profile.
+func (m *Memory) SetBanks(b *Banks) { m.banks = b }
+
+// Banks returns the attached *Banks (nil for flat memory).
+func (m *Memory) Banks() *Banks { return m.banks }
 
 // SetWriteHook registers a callback fired after every Write/Write16/Load.
 // Pass nil to clear. The hook runs on the same goroutine as the write —
 // keep it fast; defer rendering to a separate tick if needed.
 func (m *Memory) SetWriteHook(fn func(addr uint16, val byte)) { m.writeHook = fn }
 
-func (m *Memory) Read(addr uint16) byte { return m.data[addr] }
+func (m *Memory) Read(addr uint16) byte {
+	if m.banks != nil {
+		return m.banks.Read(addr)
+	}
+	return m.data[addr]
+}
 func (m *Memory) Write(addr uint16, val byte) {
-	m.data[addr] = val
+	if m.banks != nil {
+		m.banks.Write(addr, val)
+	} else {
+		m.data[addr] = val
+	}
 	if m.writeHook != nil {
 		m.writeHook(addr, val)
 	}
 }
 
 func (m *Memory) Read16(addr uint16) uint16 {
-	return uint16(m.data[addr]) | uint16(m.data[addr+1])<<8
+	return uint16(m.Read(addr)) | uint16(m.Read(addr+1))<<8
 }
 
 func (m *Memory) Write16(addr uint16, val uint16) {
@@ -36,7 +73,11 @@ func (m *Memory) Write16(addr uint16, val uint16) {
 }
 
 func (m *Memory) Load(addr uint16, data []byte) {
-	copy(m.data[addr:], data)
+	if m.banks != nil {
+		m.banks.LoadActive(addr, data)
+	} else {
+		copy(m.data[addr:], data)
+	}
 	if m.writeHook != nil {
 		for i, b := range data {
 			m.writeHook(addr+uint16(i), b)
@@ -44,6 +85,13 @@ func (m *Memory) Load(addr uint16, data []byte) {
 	}
 }
 
+// Slice returns a writable view into the active bank (or flat data).
+// Callers MUST NOT hold the slice across a bank switch — it will alias
+// stale data. In practice the only consumers are BDOS DMA buffers held
+// for a single syscall.
 func (m *Memory) Slice(addr uint16, length int) []byte {
+	if m.banks != nil {
+		return m.banks.ActiveSlice(addr, length)
+	}
 	return m.data[addr : int(addr)+length]
 }

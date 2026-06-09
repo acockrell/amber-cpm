@@ -143,12 +143,16 @@ func (*CPM3) Dispatch(z80 *z80pkg.CPU, h Handlers) {
 				z80.SetHL(z80.BC()) // no translation
 			}
 		case PortSELMEM:
+			// CP/M 3 BIOS SELMEM: A = bank number, returns previous
+			// bank in A. The OUT instruction in the jump-table stub
+			// is `OUT (port), A`, so val == A.
 			if h.SELMEM != nil {
-				h.SELMEM(int(z80.BC()))
+				h.SELMEM(int(val))
 			}
 		case PortSETBNK:
+			// CP/M 3 BIOS SETBNK: A = bank number.
 			if h.SETBNK != nil {
-				h.SETBNK(int(z80.A))
+				h.SETBNK(int(val))
 			}
 		case PortMOVE:
 			if h.MOVE != nil {

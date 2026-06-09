@@ -16,6 +16,13 @@ type MachineProfile struct {
 	// renderer. Zero means no direct-video support for this profile.
 	VideoRAMBase   uint16
 	VideoRAMStride uint16
+
+	// Banked: this profile boots CP/M 3 with a banked memory layout
+	// (TPA bank + OS bank). main.go uses NewBanked() and wires the
+	// BIOS SELMEM/SETBNK/MOVE entries to memory.Banks. Default false
+	// preserves the flat-memory behaviour for every non-Executive
+	// profile.
+	Banked bool
 }
 
 var machines = map[string]MachineProfile{
@@ -48,6 +55,7 @@ var machines = map[string]MachineProfile{
 		CPMVersion:     "3.0",
 		VideoRAMBase:   0xF000,
 		VideoRAMStride: 128,
+		Banked:         true,
 	},
 	"kaypro-10": {
 		Name:        "Kaypro 10",
