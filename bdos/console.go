@@ -84,6 +84,7 @@ func (b *BDOS) fnDirectConsoleIO() {
 	switch e {
 	case 0xFF:
 		if ch, ok := b.pollChar(); ok {
+			hasPending = false
 			b.cpu.A = ch; b.cpu.L = ch
 		} else {
 			b.cpu.A = 0; b.cpu.L = 0
