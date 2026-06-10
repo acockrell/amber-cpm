@@ -99,7 +99,12 @@ func main() {
 	diskIO := bios.NewDiskIO(mem)
 	b      := bdos.New(cfg.CPMVersion, z80, mem, nil)
 	b.Trace = *trace
-	bdos.SetScreenColumns(cfg.Display.Columns)
+	// With the viewport installed, viewport handles wrap and the
+	// BDOS-level Osborne wrap-drop logic would corrupt CSI sequence
+	// bodies (e.g. the "24;1H" inside "\x1b[24;1H"). Disable it.
+	if viewport == nil {
+		bdos.SetScreenColumns(cfg.Display.Columns)
+	}
 
 	// Mount drives from config
 	for letter, dcfg := range cfg.Drives {
