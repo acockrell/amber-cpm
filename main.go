@@ -78,7 +78,7 @@ func main() {
 		if screen.Width > cfg.Display.Columns {
 			originCol = (screen.Width-cfg.Display.Columns)/2 + 1
 		}
-		viewport.SetOrigin(2, originCol) // row 1 = menu bar
+		viewport.SetOrigin(3, originCol) // row 1 = menu bar, row 2 = spacer
 		bdos.SetConsoleSink(viewport)
 	}
 
