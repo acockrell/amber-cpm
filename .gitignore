@@ -6,9 +6,11 @@ build/*
 drives/*/*
 !drives/*/.gitkeep
 
-# Test artifacts
-testdata/*.com
-testdata/*.toml
+# Test artifacts — ignore everything under testdata/ by default.
+# Files already tracked stay tracked (gitignore can't un-track); new
+# user-supplied fixtures must be added explicitly with `git add -f`.
+testdata/**
+!testdata/**/
 
 # Disk images (often large, user-supplied)
 disks/
