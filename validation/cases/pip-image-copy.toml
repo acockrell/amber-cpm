@@ -1,0 +1,18 @@
+# PIP copying a real .COM from a read-only period system disk onto a
+# blank writable disk image — exercises fn 22 (Make File), sequential
+# writes, directory persistence, and close on the image backend.
+name        = "pip-image-copy"
+config      = "configs/pip-image.toml"
+input       = "PIP B:=DUMP.COM\nDIR B:\nBYE\n"
+timeout_sec = 15
+strip_ansi  = true
+# "DUMP     COM" is DIR's padded listing format — the PIP echo alone
+# can't satisfy it, so this proves the file landed on the image.
+contains    = ["DUMP     COM"]
+
+[[scratch_img]]
+path        = "tmp/scratch-pip.img"
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024

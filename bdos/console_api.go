@@ -1,8 +1,12 @@
 package bdos
 
 // ConsoleStatus returns 0xFF if a character is available, 0 otherwise.
-// Used by BIOS CONST handler.
+// Used by BIOS CONST handler. Reports quiet when stdin is a pipe — see
+// pipedConsole.
 func (b *BDOS) ConsoleStatus() byte {
+	if pipedConsole() {
+		return 0
+	}
 	if _, ok := b.pollChar(); ok {
 		return 0xFF
 	}

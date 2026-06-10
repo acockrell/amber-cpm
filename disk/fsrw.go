@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -31,11 +32,14 @@ func (fs *FS) WriteDirectoryEntry(idx int, e DirEntry) error {
 	raw[15] = e.RC
 	copy(raw[16:32], e.AL[:])
 
-	return fs.WriteRawSector(lsn, buf, off, buf[off:off+128])
+	return fs.WriteRawSector(lsn, buf)
 }
 
-// WriteRawSector writes 128 bytes back to a logical sector.
-func (fs *FS) WriteRawSector(lsn int, buf []byte, off int, _ []byte) error {
+// WriteRawSector writes a 128-byte logical record back to a logical sector.
+// (An earlier version took an extra offset and wrote rec[off:off+128] —
+// shifting the data for any directory entry not at a record boundary and
+// panicking past slot 0 of each record.)
+func (fs *FS) WriteRawSector(lsn int, rec []byte) error {
 	track, head, sector, physOff := fs.physAddress(lsn)
 
 	// Read the full physical sector, patch our 128-byte slice, write back
@@ -43,7 +47,10 @@ func (fs *FS) WriteRawSector(lsn int, buf []byte, off int, _ []byte) error {
 	if err != nil {
 		return err
 	}
-	copy(data[physOff:physOff+128], buf[off:off+128])
+	if physOff+128 > len(data) {
+		return fmt.Errorf("FS: offset %d+128 exceeds sector size %d", physOff, len(data))
+	}
+	copy(data[physOff:physOff+128], rec[:128])
 	return fs.img.WriteSector(track, head, sector, data)
 }
 
@@ -66,26 +73,149 @@ func (fs *FS) ReadRecord(entries []DirEntry, absRec int) ([]byte, error) {
 	return fs.readBlockRecord(blkNum, recInBlock)
 }
 
-// WriteRecord writes a 128-byte record to a file, allocating blocks as needed.
-func (fs *FS) WriteRecord(entries []DirEntry, dirIdxBase int, absRec int, data []byte) ([]DirEntry, error) {
+// WriteRecord writes a 128-byte record to a file, allocating blocks and
+// directory extents as needed, and persists the updated directory entries
+// (block maps, EX/S2 extent numbers, RC record counts) to disk. entries
+// and indices are the file's directory extents in extent order, as
+// returned by FindEntries or CreateFile; the (possibly grown) slices are
+// returned and must replace the caller's copies.
+func (fs *FS) WriteRecord(entries []DirEntry, indices []int, absRec int, data []byte) ([]DirEntry, []int, error) {
+	if len(entries) == 0 || len(entries) != len(indices) {
+		return entries, indices, fmt.Errorf("WriteRecord: invalid file handle (%d entries, %d indices)", len(entries), len(indices))
+	}
 	recsPerBlock := fs.params.BlockSize() / 128
 	blockIdx := absRec / recsPerBlock
 	recInBlock := absRec % recsPerBlock
+	bpe := fs.params.BlocksPerExtent()
 
+	// Current file size in records, before this write.
+	fileRecs := 0
+	for i := range entries {
+		if n := entries[i].ExtentNumber()*128 + int(entries[i].RC); n > fileRecs {
+			fileRecs = n
+		}
+	}
+
+	// Grow the extent chain until it covers blockIdx. Each new extent
+	// claims a real directory slot immediately so a subsequent slot scan
+	// (or a crash) never sees two files sharing one slot.
+	for blockIdx/bpe >= len(entries) {
+		idx, err := fs.allocDirSlot()
+		if err != nil {
+			return entries, indices, err
+		}
+		e := DirEntry{Status: entries[0].Status, Name: entries[0].Name, Ext: entries[0].Ext}
+		if err := fs.WriteDirectoryEntry(idx, e); err != nil {
+			return entries, indices, err
+		}
+		entries = append(entries, e)
+		indices = append(indices, idx)
+	}
+
+	// A zero slot inside an existing extent means "not allocated" — the
+	// directory lives in block 0, so writing there would clobber it.
 	blkNum, err := fs.blockForRecord(entries, blockIdx)
-	if err != nil {
-		// Need to allocate a new block
+	if err == nil && blkNum < fs.dirReservedBlocks() {
+		blkNum = 0
+	}
+	if err != nil || blkNum == 0 {
 		blkNum, err = fs.allocBlock(entries)
 		if err != nil {
-			return entries, fmt.Errorf("alloc block: %w", err)
+			return entries, indices, fmt.Errorf("alloc block: %w", err)
 		}
 		entries = fs.setBlock(entries, blockIdx, blkNum)
 	}
 
 	if err := fs.writeBlockRecord(blkNum, recInBlock, data); err != nil {
-		return entries, err
+		return entries, indices, err
 	}
-	return entries, nil
+
+	if absRec+1 > fileRecs {
+		fileRecs = absRec + 1
+	}
+	fs.updateExtentCounts(entries, fileRecs)
+	for i := range entries {
+		if err := fs.WriteDirectoryEntry(indices[i], entries[i]); err != nil {
+			return entries, indices, err
+		}
+	}
+	return entries, indices, nil
+}
+
+// CreateFile allocates a directory slot for a new empty file and writes
+// it to disk. Mirrors BDOS fn 22 (Make File) semantics: no check for an
+// existing file of the same name — real CP/M expects the caller to have
+// deleted it first.
+func (fs *FS) CreateFile(user int, name [8]byte, ext [3]byte) (DirEntry, int, error) {
+	idx, err := fs.allocDirSlot()
+	if err != nil {
+		return DirEntry{}, 0, err
+	}
+	e := DirEntry{Status: byte(user & 0x0F), Name: name, Ext: ext}
+	if err := fs.WriteDirectoryEntry(idx, e); err != nil {
+		return DirEntry{}, 0, err
+	}
+	return e, idx, nil
+}
+
+// allocDirSlot returns the index of the first free (deleted) directory slot.
+func (fs *FS) allocDirSlot() (int, error) {
+	all, err := fs.ReadDirectory()
+	if err != nil {
+		return 0, err
+	}
+	for i, e := range all {
+		if e.Status == StatusDeleted {
+			return i, nil
+		}
+	}
+	return 0, fmt.Errorf("directory full")
+}
+
+// dirReservedBlocks returns the number of allocation blocks holding the
+// directory (the AL0/AL1 reservation bits). File data never lives there.
+func (fs *FS) dirReservedBlocks() int {
+	n := popcount(fs.params.AL0) + popcount(fs.params.AL1)
+	if n == 0 {
+		n = 1
+	}
+	return n
+}
+
+func popcount(b byte) int {
+	n := 0
+	for ; b != 0; b &= b - 1 {
+		n++
+	}
+	return n
+}
+
+// updateExtentCounts rewrites EX/S2 (extent number) and RC (record count)
+// on every entry of a file whose total size is fileRecs 128-byte records.
+// Non-last extents read as full (RC = 0x80, EX = their highest logical
+// extent); the last carries the partial count, exactly as real CP/M
+// leaves the directory after a close.
+func (fs *FS) updateExtentCounts(entries []DirEntry, fileRecs int) {
+	recsPerEntry := fs.params.BlocksPerExtent() * fs.params.BlockSize() / 128
+	for i := range entries {
+		start := i * recsPerEntry
+		var lastLx, rc int
+		switch {
+		case fileRecs >= start+recsPerEntry:
+			lastLx = (start+recsPerEntry)/128 - 1
+			rc = 0x80
+		case fileRecs > start:
+			lastLx = (fileRecs - 1) / 128
+			rc = fileRecs - lastLx*128
+		default:
+			// Sparse trailing extent with no data yet.
+			lastLx = start / 128
+			rc = 0
+		}
+		entries[i].EX = byte(lastLx % 32)
+		entries[i].S2 = byte(lastLx / 32)
+		entries[i].RC = byte(rc)
+	}
 }
 
 // blockForRecord finds the physical block number for block index n within a file.
@@ -125,10 +255,11 @@ func (fs *FS) setBlock(entries []DirEntry, blockIdx, blkNum int) []DirEntry {
 	return entries
 }
 
-// allocBlock finds and returns the first free block number.
+// allocBlock finds and returns the first free block number after the
+// directory reservation.
 func (fs *FS) allocBlock(existing []DirEntry) (int, error) {
 	used := fs.usedBlocks(existing)
-	for i := 2; i <= fs.params.DSM; i++ { // blocks 0-1 usually reserved for directory
+	for i := fs.dirReservedBlocks(); i <= fs.params.DSM; i++ {
 		if !used[i] {
 			return i, nil
 		}
@@ -172,29 +303,21 @@ func (fs *FS) readBlockRecord(blkNum, recInBlock int) ([]byte, error) {
 }
 
 // writeBlockRecord writes one 128-byte record into a physical block.
+// Addressing goes through physAddress — the same skew-aware translation
+// reads use — so a write lands on the physical sector a subsequent read
+// will fetch. (An earlier version recomputed the address inline without
+// the skew table; on skewed media every write hit the wrong sector.)
 func (fs *FS) writeBlockRecord(blkNum, recInBlock int, data []byte) error {
-	g := fs.img.Geometry()
-	blockSize := fs.params.BlockSize()
-	physPerLog := g.SectorSize / 128
-
-	blockLSN := blkNum * (blockSize / 128)
+	blockLSN := blkNum * (fs.params.BlockSize() / 128)
 	lsn := blockLSN + recInBlock
-
-	physLSN := lsn / physPerLog
-	physOff := (lsn % physPerLog) * 128
-
-	sectorsPerTrack := g.Sectors
-	track := fs.params.OFF + physLSN/sectorsPerTrack
-	head := 0
-	if g.Heads > 1 {
-		head = track / g.Tracks
-		track = track % g.Tracks
-	}
-	sector := physLSN%sectorsPerTrack + 1
+	track, head, sector, physOff := fs.physAddress(lsn)
 
 	raw, err := fs.img.ReadSector(track, head, sector)
 	if err != nil {
 		return err
+	}
+	if physOff+128 > len(raw) {
+		return fmt.Errorf("FS: write offset %d+128 exceeds sector size %d", physOff, len(raw))
 	}
 	copy(raw[physOff:physOff+128], data)
 	return fs.img.WriteSector(track, head, sector, raw)
@@ -233,7 +356,27 @@ func (fs *FS) FindEntries(user int, name [8]byte, ext [3]byte) ([]DirEntry, []in
 			indices = append(indices, i)
 		}
 	}
+	// Both the read and write paths index entries[k] as the file's k-th
+	// extent; directory order isn't guaranteed to be extent order (files
+	// grown after deletions fragment), so sort the pairs.
+	sort.Sort(&entrySort{entries, indices})
 	return entries, indices, nil
+}
+
+// entrySort sorts a file's directory entries by extent number, keeping
+// the parallel index slice paired.
+type entrySort struct {
+	entries []DirEntry
+	indices []int
+}
+
+func (s *entrySort) Len() int { return len(s.entries) }
+func (s *entrySort) Less(i, j int) bool {
+	return s.entries[i].ExtentNumber() < s.entries[j].ExtentNumber()
+}
+func (s *entrySort) Swap(i, j int) {
+	s.entries[i], s.entries[j] = s.entries[j], s.entries[i]
+	s.indices[i], s.indices[j] = s.indices[j], s.indices[i]
 }
 
 // ExtractFile reads all data for a named file from a drive.

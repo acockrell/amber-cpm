@@ -281,20 +281,12 @@ func (img *td0Image) ReadSector(track, head, sector int) ([]byte, error) {
 	return out, nil
 }
 
+// WriteSector always fails: TD0 write-back would require LZSS
+// re-compression and isn't supported. Failing loudly beats the old
+// behaviour of accepting the write in memory and silently dropping it on
+// exit. Convert the image to .img (cmd/extract or any TD0 tool) to write.
 func (img *td0Image) WriteSector(track, head, sector int, data []byte) error {
-	if img.readOnly {
-		return fmt.Errorf("TD0: image is read-only")
-	}
-	s, err := img.findSector(track, head, sector)
-	if err != nil {
-		return err
-	}
-	if len(data) != len(s.data) {
-		return fmt.Errorf("TD0: write size mismatch: got %d, want %d", len(data), len(s.data))
-	}
-	copy(s.data, data)
-	// TD0 write-back requires re-serialisation; mark as modified for future flush
-	return nil
+	return fmt.Errorf("TD0: writes not supported (convert to .img for a writable disk)")
 }
 
 func (img *td0Image) Geometry() Geometry { return img.geom }

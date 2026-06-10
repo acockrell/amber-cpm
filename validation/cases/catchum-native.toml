@@ -1,0 +1,13 @@
+# CatChum (Osborne-native build, disks/catchum-ladder/CATCHUM.COM)
+# bypasses the BIOS for keyboard input — it scans the Osborne's
+# memory-mapped keyboard matrix, which amber doesn't emulate yet, so the
+# title hangs waiting for a keypress that can never arrive. Red until
+# Phase I (Osborne 1a hardware layer) lands.
+name          = "catchum-native"
+config        = "configs/catchum.toml"
+input         = "B:\nCATCHUM\n1\n"
+timeout_sec   = 15
+strip_ansi    = true
+allow_timeout = true
+contains      = ["CATCHUM"]
+skip          = "needs memory-mapped keyboard matrix — un-skip with Phase I (PLAN.md)"

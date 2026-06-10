@@ -82,7 +82,25 @@ func (b *BDOS) ListFiles(driveIdx, user int, pattern string) ([]disk.FileInfo, e
 	if hfs, ok := d.Image.(*disk.HostFSImage); ok {
 		return b.hostListFiles(hfs.Path(), user, pattern)
 	}
-	return d.FS.ListFiles(user)
+	// Apply the wildcard pattern on image drives too. This used to return
+	// every file regardless of pattern, which made DIR patterns cosmetic
+	// and — far worse — made DeleteFiles ("ERA *.SUB") erase the whole
+	// drive, since it deletes whatever this returns.
+	files, err := d.FS.ListFiles(user)
+	if err != nil {
+		return nil, err
+	}
+	patBase, patExt := splitNameExt(pattern)
+	if pattern == "" {
+		patBase, patExt = "*", "*"
+	}
+	var out []disk.FileInfo
+	for _, f := range files {
+		if matchWild(patBase, f.Name) && matchWild(patExt, f.Ext) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
 }
 
 // DeleteFiles deletes all files matching a pattern, returns count deleted.
@@ -175,7 +193,41 @@ func (b *BDOS) SaveFile(driveIdx, user int, nameExt string, data []byte) error {
 		}
 		return os.WriteFile(path, data, 0644)
 	}
-	return fmt.Errorf("save to disk image not yet supported")
+
+	// Disk image: replace-on-save. Delete existing entries, claim a fresh
+	// slot, then write 128-byte records (short tail padded with 0x1A, the
+	// CP/M text-EOF convention — record granularity loses exact length
+	// on a real CP/M filesystem too).
+	var name8 [8]byte
+	var ext3 [3]byte
+	padName(name8[:], name)
+	padName(ext3[:], ext)
+	if entries, indices, _ := d.FS.FindEntries(user, name8, ext3); len(entries) > 0 {
+		for i, idx := range indices {
+			entries[i].Status = disk.StatusDeleted
+			if err := d.FS.WriteDirectoryEntry(idx, entries[i]); err != nil {
+				return err
+			}
+		}
+	}
+	entry, idx, err := d.FS.CreateFile(user, name8, ext3)
+	if err != nil {
+		return err
+	}
+	entries, indices := []disk.DirEntry{entry}, []int{idx}
+	for rec := 0; rec*128 < len(data); rec++ {
+		chunk := make([]byte, 128)
+		if n := copy(chunk, data[rec*128:]); n < 128 {
+			for i := n; i < 128; i++ {
+				chunk[i] = 0x1A
+			}
+		}
+		entries, indices, err = d.FS.WriteRecord(entries, indices, rec, chunk)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ----- internal helpers -----

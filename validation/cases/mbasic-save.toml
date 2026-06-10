@@ -1,0 +1,16 @@
+# MBASIC SAVE → NEW → LOAD → RUN round-trip against a writable disk
+# image: random-access writes through fn 34, file creation via fn 22,
+# and read-back of what actually hit the image.
+name        = "mbasic-save"
+config      = "configs/mbasic-save.toml"
+input       = "B:\nMBASIC\n10 PRINT 456\nSAVE \"C:T\"\nNEW\nLOAD \"C:T\"\nRUN\nSYSTEM\nBYE\n"
+timeout_sec = 20
+strip_ansi  = true
+contains    = ["BASIC-80", " 456 "]
+
+[[scratch_img]]
+path        = "tmp/scratch-mbasic.img"
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024

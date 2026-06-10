@@ -1,0 +1,20 @@
+machine = "osborne-1a"
+
+# Drive A is a writable raw-img clone of the period system disk, made by
+# the validation harness (scratch_img from=). SUBMIT writes $$$.SUB here
+# and the CCP shortens/deletes it — the full image-write round-trip.
+[drives.a]
+type          = "img"
+path          = "tmp/scratch-submit.img"
+readonly      = false
+system_tracks = 3
+[drives.a.geometry]
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024
+
+[drives.b]
+type     = "hostfs"
+path     = "testdata/submit-host"
+readonly = true

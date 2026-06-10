@@ -1,0 +1,13 @@
+machine = "osborne-1a"
+
+[drives.a]
+type     = "td0"
+path     = "disks/OS1SYSD.TD0"
+readonly = true
+
+# Osborne-native builds: these poke video RAM and scan the keyboard
+# hardware directly rather than calling the BIOS.
+[drives.b]
+type     = "hostfs"
+path     = "disks/catchum-ladder"
+readonly = true

@@ -3,9 +3,15 @@
 //
 // Memory layout installed at boot:
 //
-//	0x0000: OUT (PortWarmBoot), A ; RET  — warm boot trap
-//	0x0005: OUT (PortBDOS), A     ; RET  — BDOS entry trap
+//	0x0000: JP biosBase+3                — warm boot (WBOOT entry)
+//	0x0005: JP AddrBDOSEntry             — BDOS entry vector
+//	0xD206: OUT (PortBDOS), A ; RET      — relocated BDOS trap (AddrBDOSEntry)
 //	0xE000: BIOS jump table (entries × 3 bytes each)
+//
+// The CALL-5 vector is a real JP, not the trap itself: CP/M programs
+// read the word at 0x0006 to find the top of the TPA (= base of the
+// BDOS) and some (DDT, WordStar overlays) jump through it directly,
+// so it must hold a plausible BDOS address rather than trap operands.
 //
 // Each BIOS entry is: OUT (port), A ; RET (or IN A,(port) for entries
 // that return a value in A). The CPU's Out/In handler dispatches to the
@@ -56,6 +62,11 @@ const (
 	AddrIOByte   = uint16(0x0003)
 	AddrDrivUser = uint16(0x0004)
 	AddrDMA      = uint16(0x0080)
+	// AddrBDOSEntry is where the CALL-5 JP at 0x0005 lands. Programs read
+	// the word at 0x0006 to size the TPA, so it must be a plausible BDOS
+	// base for a 2.2 system whose BIOS sits at 0xE000: CCP = 0xE000-0x1600
+	// = 0xCA00 (matches ccp's addrAutoCmd), BDOS entry = CCP+0x806 = 0xD206.
+	AddrBDOSEntry = uint16(0xD206)
 	AddrBIOSBase = uint16(0xE000) // BIOS jump table (17 entries × 3 bytes = 51 bytes)
 	AddrDPB      = uint16(0xE040) // Disk Parameter Block written by BDOS fn31
 )
@@ -125,10 +136,33 @@ func installTraps(mem *memory.Memory, biosBase uint16) {
 	mem.Write(0x0001, byte(wboot))    // lo
 	mem.Write(0x0002, byte(wboot>>8)) // hi
 
-	// 0x0005: OUT (PortBDOS), A ; RET
-	mem.Write(0x0005, 0xD3)
-	mem.Write(0x0006, PortBDOS)
-	mem.Write(0x0007, 0xC9)
+	// 0x0005: JP AddrBDOSEntry. Real CP/M puts a JP to the BDOS entry
+	// here; programs read the word at 0x0006 to find the top of the TPA
+	// or call through it directly, so the operand must be a plausible
+	// BDOS address. The OUT trap lives at AddrBDOSEntry — same dispatch,
+	// one hop later. The trap's RET pops the CALL-5 caller's return
+	// address, so the extra hop is invisible to programs.
+	mem.Write(AddrBDOS, 0xC3)
+	mem.Write(AddrBDOS+1, byte(AddrBDOSEntry&0xFF))
+	mem.Write(AddrBDOS+2, byte(AddrBDOSEntry>>8))
+
+	mem.Write(AddrBDOSEntry, 0xD3) // OUT (PortBDOS), A
+	mem.Write(AddrBDOSEntry+1, PortBDOS)
+	mem.Write(AddrBDOSEntry+2, 0xC9) // RET
+
+	// IOBYTE (0x0003) is deliberately untouched: cold start leaves it
+	// 0x00 (memory starts zeroed) and a real warm boot preserves whatever
+	// fn 8 or direct pokes set it to.
+}
+
+// ReinstallTables rewrites the system-page traps and the personality's
+// BIOS jump table without re-wiring CPU I/O dispatch. Use after clearing
+// the TPA before a program launch: the dispatch closures installed by a
+// prior Init (and any IOTap/trace wrappers around them) stay intact —
+// only the in-memory stubs the clear wiped are restored.
+func ReinstallTables(p Personality, mem *memory.Memory) {
+	installTraps(mem, p.EntryAddr())
+	p.InstallJumpTable(mem)
 }
 
 // BIOSEntry returns the address of a BIOS entry point by index (0=BOOT, 1=WBOOT, …).

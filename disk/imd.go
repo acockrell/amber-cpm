@@ -12,12 +12,16 @@ type imdImage struct {
 	readOnly bool
 	geom     Geometry
 	tracks   []imdTrack
+	header   []byte // original ASCII header including the 0x1A terminator
 }
 
 type imdTrack struct {
 	mode     byte
 	cylinder int
 	head     int
+	sizeCode byte
+	cylMap   []byte // nil when the track has no cylinder map
+	headMap  []byte // nil when the track has no head map
 	sectors  []imdSector
 }
 
@@ -54,6 +58,8 @@ func OpenIMD(path string, readOnly bool) (*imdImage, error) {
 	buf := data[sep+1:]
 
 	img := &imdImage{path: path, readOnly: readOnly}
+	img.header = make([]byte, sep+1)
+	copy(img.header, data[:sep+1])
 	if err := img.parse(buf); err != nil {
 		return nil, fmt.Errorf("IMD %q: %w", path, err)
 	}
@@ -120,6 +126,9 @@ func (img *imdImage) parse(buf []byte) error {
 			mode:     mode,
 			cylinder: cylinder,
 			head:     head,
+			sizeCode: sizeCode,
+			cylMap:   cylMap,
+			headMap:  headMap,
 			sectors:  make([]imdSector, numSectors),
 		}
 
@@ -236,8 +245,82 @@ func (img *imdImage) WriteSector(track, head, sector int, data []byte) error {
 		return fmt.Errorf("IMD: write size mismatch: got %d, want %d", len(data), len(s.data))
 	}
 	copy(s.data, data)
-	// TODO: flush to disk on write — requires IMD serialisation
-	return nil
+	// CP/M write rates are tiny (a sector per BDOS call at most) and
+	// period images are ≤ a few hundred KB, so rewriting the whole file
+	// per sector write is cheap and keeps the image durable without a
+	// flush-on-exit hook.
+	return img.flush()
+}
+
+// flush serialises the image back to its file. The original ASCII header
+// is preserved verbatim; sectors whose bytes are uniform are written as
+// compressed records (type+fill), everything else as normal data — the
+// same choices ImageDisk itself makes.
+func (img *imdImage) flush() error {
+	var out bytes.Buffer
+	out.Write(img.header)
+	for ti := range img.tracks {
+		t := &img.tracks[ti]
+		headByte := byte(t.head & 0x3F)
+		if t.cylMap != nil {
+			headByte |= 0x80
+		}
+		if t.headMap != nil {
+			headByte |= 0x40
+		}
+		out.Write([]byte{t.mode, byte(t.cylinder), headByte, byte(len(t.sectors)), t.sizeCode})
+		for _, s := range t.sectors {
+			out.WriteByte(byte(s.id))
+		}
+		if t.cylMap != nil {
+			out.Write(t.cylMap)
+		}
+		if t.headMap != nil {
+			out.Write(t.headMap)
+		}
+		for si := range t.sectors {
+			s := &t.sectors[si]
+			if s.data == nil {
+				out.WriteByte(0x00) // unavailable
+				continue
+			}
+			typ := byte(0x01) // normal data
+			if uniform, fill := uniformByte(s.data); uniform {
+				typ = 0x02 // compressed
+				if s.deleted {
+					typ += 2
+				}
+				if s.hasError {
+					typ += 4
+				}
+				out.WriteByte(typ)
+				out.WriteByte(fill)
+				continue
+			}
+			if s.deleted {
+				typ += 2
+			}
+			if s.hasError {
+				typ += 4
+			}
+			out.WriteByte(typ)
+			out.Write(s.data)
+		}
+	}
+	return os.WriteFile(img.path, out.Bytes(), 0644)
+}
+
+// uniformByte reports whether every byte of b equals the first.
+func uniformByte(b []byte) (bool, byte) {
+	if len(b) == 0 {
+		return false, 0
+	}
+	for _, c := range b[1:] {
+		if c != b[0] {
+			return false, 0
+		}
+	}
+	return true, b[0]
 }
 
 func (img *imdImage) Geometry() Geometry { return img.geom }

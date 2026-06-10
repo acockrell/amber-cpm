@@ -1,0 +1,19 @@
+machine = "osborne-1a"
+
+[drives.a]
+type     = "td0"
+path     = "disks/OS1SYSD.TD0"
+readonly = true
+
+# Scratch target created by the validation harness (scratch_img) —
+# a blank, freshly-formatted Osborne 1A DD image.
+[drives.b]
+type          = "img"
+path          = "tmp/scratch-pip.img"
+readonly      = false
+system_tracks = 3
+[drives.b.geometry]
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024

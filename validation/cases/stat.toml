@@ -1,0 +1,10 @@
+# STAT computes free space from the allocation vector returned by BDOS
+# fn 27 — currently a stub returning HL=0, so STAT reads a bogus bitmap
+# at address 0. Red until Phase K (real ALV builder) lands.
+name        = "stat"
+config      = "configs/ddt.toml"
+input       = "STAT\nBYE\n"
+timeout_sec = 10
+strip_ansi  = true
+contains    = ["Bytes Remaining On A:"]
+skip        = "fn 27 allocation vector is a stub — un-skip with Phase K (PLAN.md)"

@@ -277,7 +277,10 @@ func main() {
 		bios.Init(mem, z80, h)
 		syncCommon()
 		installTap()
-		runCOM(z80, mem, *comFile)
+		runCOM(z80, mem, *comFile, func() {
+			bios.ReinstallTables(bios.NewCPM3(), mem)
+			syncCommon()
+		})
 
 	case *bootDrive != "":
 		fmt.Fprintf(os.Stderr, "amber CP/M %s — %s (booting from %s:)\n",
@@ -310,7 +313,7 @@ func openPortCatalog(path string) (io.Writer, func(), error) {
 	return f, func() { _ = f.Close() }, nil
 }
 
-func runCOM(z80 *z80.CPU, mem *memory.Memory, path string) {
+func runCOM(z80 *z80.CPU, mem *memory.Memory, path string, reinstall func()) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		log.Fatalf("load %s: %v", path, err)
@@ -322,6 +325,9 @@ func runCOM(z80 *z80.CPU, mem *memory.Memory, path string) {
 	for i := uint16(0x0100); i < 0xF000; i++ {
 		mem.Write(i, 0)
 	}
+	// The clear also wiped the relocated BDOS trap (bios.AddrBDOSEntry)
+	// and the BIOS jump table at 0xE000 — restore them before launch.
+	reinstall()
 	mem.Load(0x0100, data)
 	mem.Write(0x0080, 0) // empty command tail
 	bdos.ResetConsoleOutput()

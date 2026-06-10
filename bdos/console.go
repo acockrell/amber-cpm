@@ -90,6 +90,12 @@ func (b *BDOS) fnDirectConsoleIO() {
 			b.cpu.A = 0; b.cpu.L = 0
 		}
 	case 0xFE:
+		if pipedConsole() {
+			// status-only poll: report quiet console — see pipedConsole
+			b.cpu.A = 0
+			b.cpu.L = 0
+			return
+		}
 		if _, ok := b.pollChar(); ok {
 			b.cpu.A = 0xFF; b.cpu.L = 0xFF
 		} else {
@@ -98,6 +104,18 @@ func (b *BDOS) fnDirectConsoleIO() {
 	default:
 		consoleWrite(string([]byte{e}))
 	}
+}
+
+// pipedConsole reports that stdin is a pipe or file (validation harness,
+// scripted runs) rather than a terminal. Status-only polls (fn 11, fn 6
+// 0xFE, BIOS CONST) then report "no key pressed": on real hardware a
+// scripted run's user isn't typing, but a pipe always has the next line
+// queued, so honest polling makes programs eat queued input as break
+// checks (MBASIC swallowing the 'S' of SYSTEM mid-RUN) or abort listings
+// (DDT cancelling a dump because a "key" was down). Blocking reads
+// (fn 1, fn 10, fn 6 0xFF) still consume the pipe normally.
+func pipedConsole() bool {
+	return globalInputRouter == nil && !term.IsTerminal(int(os.Stdin.Fd()))
 }
 
 // fn7 (CP/M 2.2): Get I/O Byte — returns the current IOBYTE at 0x0003.
@@ -151,6 +169,11 @@ func (b *BDOS) fnReadConsoleBuffer() {
 // Per §5.2: "the value 0FFH is returned in register A. Otherwise a 00H
 // value is returned."
 func (b *BDOS) fnGetConsoleStatus() {
+	if pipedConsole() {
+		b.cpu.A = 0
+		b.cpu.L = 0
+		return
+	}
 	if _, ok := b.pollChar(); ok {
 		b.cpu.A = 0xFF
 		b.cpu.L = 0xFF
@@ -266,20 +289,48 @@ func (b *BDOS) readLine(maxLen int) []byte {
 	}
 }
 
+// swallowLF is set when the previous line ended at '\r' so the partner
+// '\n' of CRLF-piped input doesn't read as a phantom empty line. fn 10
+// consumers (DDT, MBASIC) read every line and can't skip empties the way
+// the CCP does.
+var swallowLF bool
+
 // readLineClassic is the original non-goroutine readLine for non-TTY/pipe input.
 func (b *BDOS) readLineClassic(maxLen int) []byte {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		// A byte stashed by pollChar (fn 6/11 console status) belongs to
+		// this line — drain it first or status-polling programs lose the
+		// first character of their next input line.
+		next := func() (byte, bool) {
+			if hasPending {
+				hasPending = false
+				return pendingChar, true
+			}
+			return readStdinByte()
+		}
 		var line []byte
 		for {
-			ch, ok := readStdinByte()
+			ch, ok := next()
 			if !ok {
+				swallowLF = false
 				break
 			}
-			if ch == '\r' || ch == '\n' {
+			if ch == '\n' {
+				if swallowLF && len(line) == 0 {
+					swallowLF = false
+					continue
+				}
+				swallowLF = false
 				break
 			}
+			if ch == '\r' {
+				swallowLF = true
+				break
+			}
+			swallowLF = false
 			if len(line) < maxLen {
 				line = append(line, ch)
+				outWriteByte(ch) // fn 10 echoes as it reads, like real CP/M
 			}
 		}
 		consoleWrite("\r\n")

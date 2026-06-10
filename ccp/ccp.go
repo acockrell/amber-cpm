@@ -29,7 +29,6 @@ type CCP struct {
 	diskIO       *bios.DiskIO
 	cpu          *z80.CPU
 	mem          *memory.Memory
-	biosHandlers bios.Handlers
 	screen       *ui.Screen
 	inputRouter  *bdos.InputRouter
 	menuRender   func() // called after operator console closes to repaint menu bar
@@ -55,7 +54,7 @@ func (c *CCP) SetMenuTrigger(fn func()) { c.menuTrigger = fn }
 func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *z80.CPU, mem *memory.Memory,
 	screen *ui.Screen, router *bdos.InputRouter) *CCP {
 
-	c := &CCP{
+	return &CCP{
 		bdos:        b,
 		diskIO:      diskIO,
 		cpu:         z80,
@@ -63,14 +62,6 @@ func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *z80.CPU, mem *memory.Memory,
 		screen:      screen,
 		inputRouter: router,
 	}
-	c.biosHandlers = bios.Handlers{
-		BDOS:     b.Dispatch,
-		WarmBoot: c.WarmBoot,
-		CONST:    func() byte { return b.ConsoleStatus() },
-		CONIN:    func() byte { return b.ConsoleIn() },
-		CONOUT:   func(ch byte) { b.ConsoleOut(ch) },
-	}
-	return c
 }
 
 // addrAutoCmd is the Osborne 1 CP/M 2.2 default-command buffer.
@@ -286,7 +277,12 @@ func (c *CCP) runCOM(name, args string) {
 	c.mem.Write(addrTail+1+uint16(len(tail)), 0x0D)
 
 	setupFCBs(c.mem, c.bdos, args)
-	bios.Init(c.mem, c.cpu, c.biosHandlers)
+	// Restore the system-page traps and BIOS jump table the TPA clear
+	// wiped. Memory-only: the CPU dispatch closures wired by main's
+	// bios.Init (full disk handler set, plus any IOTap/trace wrappers)
+	// stay intact — re-running bios.Init here used to replace them with
+	// the CCP's reduced console-only handler set.
+	bios.ReinstallTables(bios.NewCPM3(), c.mem)
 	// Re-mirror page-0 traps + BIOS jump table across banks so programs
 	// that run in bank ≠ 0 (and the warm-boot back) still find the
 	// dispatch stubs. No-op on flat-memory profiles.
@@ -294,6 +290,7 @@ func (c *CCP) runCOM(name, args string) {
 		banks.SyncCommon()
 	}
 	c.bdos.UpdateSystemClock()
+	c.bdos.ResetDMA() // real CP/M resets DMA to 0x0080 on program load
 	bdos.ResetConsoleOutput()
 
 	// Save drive/user so we return to the same place after the program exits.
@@ -371,14 +368,18 @@ func (c *CCP) ShowOperator() {
 	}
 }
 
-// mountImage mounts a disk image on the given drive index.
+// mountImage mounts a disk image on the given drive index. Drives mount
+// read-write like config-file drives do: IMD and IMG persist sector
+// writes, TD0 refuses them at the image layer. (Used to hardcode
+// read-only, which made every program that creates work files fail with
+// disk errors on runtime-mounted drives.)
 func (c *CCP) mountImage(driveIdx int, imagePath string) error {
 	var geom *disk.Geometry
 	g, _, ok := disk.GuessGeometry(imagePath)
 	if ok {
 		geom = &g
 	}
-	img, err := disk.Open(imagePath, true, geom)
+	img, err := disk.Open(imagePath, false, geom)
 	if err != nil {
 		return err
 	}
@@ -425,6 +426,11 @@ func splitCommand(line string) (string, string) {
 func setupFCBs(mem *memory.Memory, b *bdos.BDOS, args string) {
 	initFCB(mem, addrFCB1)
 	initFCB(mem, addrFCB2)
+	// FCB1's 36-byte view extends past FCB2: zero its CR/R0-R2 bytes at
+	// 0x7C-0x7F so sequential I/O on the default FCB starts at record 0.
+	for i := uint16(0x7C); i <= 0x7F; i++ {
+		mem.Write(i, 0)
+	}
 	parts := strings.Fields(args)
 	drive, user := b.DriveUser()
 	if len(parts) > 0 {
@@ -435,12 +441,18 @@ func setupFCBs(mem *memory.Memory, b *bdos.BDOS, args string) {
 	}
 }
 
+// initFCB clears one 16-byte default FCB slot (drive, name, ext,
+// EX/S1/S2/RC). The slots are only 16 bytes apart (0x005C / 0x006C) and
+// the command tail starts at 0x0080 — writing the full 36-byte FCB view
+// here used to zero FCB2's neighbour bytes up to 0x008F, wiping the tail
+// length byte the CCP had just written. PIP-class programs that parse the
+// tail then dropped into interactive mode instead of one-shot execution.
 func initFCB(mem *memory.Memory, addr uint16) {
 	mem.Write(addr, 0)
 	for i := uint16(1); i <= 11; i++ {
 		mem.Write(addr+i, 0x20)
 	}
-	for i := uint16(12); i < 36; i++ {
+	for i := uint16(12); i < 16; i++ {
 		mem.Write(addr+i, 0)
 	}
 }

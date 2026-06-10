@@ -264,6 +264,10 @@ func (b *BDOS) fnReadSequential() {
 	if of.hostFile != nil {
 		data, err = readHostRecord(of.hostFile, absRec)
 	} else {
+		if absRec >= fileSizeRecords(of.dirEntries) {
+			b.setReturnByte(0x01) // past end of file
+			return
+		}
 		d := b.drives[of.driveIdx]
 		data, err = d.FS.ReadRecord(of.dirEntries, absRec)
 	}
@@ -307,12 +311,12 @@ func (b *BDOS) fnWriteSequential() {
 		}
 	} else {
 		d := b.drives[of.driveIdx]
-		newEntries, err := d.FS.WriteRecord(of.dirEntries, of.dirIndices[0], absRec, data)
+		newEntries, newIndices, err := d.FS.WriteRecord(of.dirEntries, of.dirIndices, absRec, data)
 		if err != nil {
 			b.setReturnByte(0xFF)
 			return
 		}
-		of.dirEntries = newEntries
+		of.dirEntries, of.dirIndices = newEntries, newIndices
 	}
 
 	fcb.CR++
@@ -367,7 +371,33 @@ func (b *BDOS) fnMakeFile() {
 		return
 	}
 
-	b.setReturnByte(0xFF) // disk image write not yet supported
+	// Disk image filesystem: claim a directory slot for the new file.
+	// Like real CP/M 2.2, no existing-file check — MAKE after an
+	// undeleted file of the same name duplicates it, caller's problem.
+	entry, idx, err := d.FS.CreateFile(b.user, fcb.Name, fcb.Ext)
+	if err != nil {
+		b.setReturnByte(0xFF) // directory full or I/O error
+		return
+	}
+	of := &openFile{
+		driveIdx:   drv,
+		user:       b.user,
+		dirEntries: []disk.DirEntry{entry},
+		dirIndices: []int{idx},
+		readOnly:   d.ReadOnly,
+	}
+	copy(of.name[:], fcb.Name[:])
+	copy(of.ext[:], fcb.Ext[:])
+	b.openFiles[fcbAddr] = of
+
+	fcb.EX = 0
+	fcb.S1 = 0
+	fcb.S2 = 0
+	fcb.CR = 0
+	fcb.RC = 0
+	fcb.AL = [16]byte{}
+	WriteFCB(b.mem, fcbAddr, fcb)
+	b.setReturnByte(0)
 }
 
 // fn23: Rename File — DE points to a 32-byte buffer: [FCB old name][new name 11 bytes].
@@ -466,6 +496,10 @@ func (b *BDOS) fnReadRandom() {
 	if of.hostFile != nil {
 		data, err = readHostRecord(of.hostFile, absRec)
 	} else {
+		if absRec >= fileSizeRecords(of.dirEntries) {
+			b.setReturnByte(0x01) // reading unwritten data
+			return
+		}
 		d := b.drives[of.driveIdx]
 		data, err = d.FS.ReadRecord(of.dirEntries, absRec)
 	}
@@ -499,12 +533,12 @@ func (b *BDOS) fnWriteRandom() {
 		}
 	} else {
 		d := b.drives[of.driveIdx]
-		newEntries, err := d.FS.WriteRecord(of.dirEntries, of.dirIndices[0], absRec, data)
+		newEntries, newIndices, err := d.FS.WriteRecord(of.dirEntries, of.dirIndices, absRec, data)
 		if err != nil {
 			b.setReturnByte(0xFF)
 			return
 		}
-		of.dirEntries = newEntries
+		of.dirEntries, of.dirIndices = newEntries, newIndices
 	}
 	b.setReturnByte(0)
 }
@@ -576,6 +610,20 @@ func (b *BDOS) fnGetSetOutputDelimiter() { b.setReturnByte('$') }
 // absRecord computes the absolute 128-byte record number from EX and CR.
 func (f *FCB) absRecord() int {
 	return int(f.EX)*128 + int(f.CR)
+}
+
+// fileSizeRecords derives a file's size in 128-byte records from its
+// directory extents — the same bound real CP/M enforces via each extent's
+// RC. Reads at or past this are "reading unwritten data" (error 0x01)
+// even when they land inside a partially-filled allocation block.
+func fileSizeRecords(entries []disk.DirEntry) int {
+	size := 0
+	for i := range entries {
+		if n := entries[i].ExtentNumber()*128 + int(entries[i].RC); n > size {
+			size = n
+		}
+	}
+	return size
 }
 
 // hostDirEntries builds synthetic DirEntry values from a host directory.

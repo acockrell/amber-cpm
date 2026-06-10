@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/acockrell/amber-cpm/disk"
 )
 
 type Case struct {
@@ -40,7 +41,64 @@ type Case struct {
 	RawInput   bool     `toml:"raw_input"`     // skip auto \n → \r\n
 	AllowTimeout bool   `toml:"allow_timeout"` // treat timeout as soft (still diff captured output)
 
+	// Scratch disk images materialised before the run and deleted after,
+	// so write-path cases never dirty committed fixtures.
+	Scratch []ScratchImg `toml:"scratch_img"`
+
 	specPath string
+}
+
+// ScratchImg describes a throwaway raw .img the harness creates for a case.
+// Either From names a source image (any supported format) whose sectors are
+// copied into a raw img — a writable clone of a read-only .td0, say — or
+// the geometry fields describe a blank, freshly-formatted (0xE5) disk.
+type ScratchImg struct {
+	Path       string `toml:"path"`
+	From       string `toml:"from"`
+	Tracks     int    `toml:"tracks"`
+	Heads      int    `toml:"heads"`
+	Sectors    int    `toml:"sectors"`
+	SectorSize int    `toml:"sector_size"`
+}
+
+func materializeScratch(s ScratchImg) error {
+	if s.Path == "" {
+		return fmt.Errorf("scratch_img: path required")
+	}
+	if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
+		return err
+	}
+	if s.From != "" {
+		var geomPtr *disk.Geometry
+		if g, _, ok := disk.GuessGeometry(s.From); ok {
+			geomPtr = &g
+		}
+		src, err := disk.Open(s.From, true, geomPtr)
+		if err != nil {
+			return fmt.Errorf("scratch_img from %s: %w", s.From, err)
+		}
+		defer src.Close()
+		g := src.Geometry()
+		buf := make([]byte, 0, g.TotalBytes())
+		for t := 0; t < g.Tracks; t++ {
+			for h := 0; h < g.Heads; h++ {
+				for sec := 1; sec <= g.Sectors; sec++ {
+					data, err := src.ReadSector(t, h, sec)
+					if err != nil {
+						return fmt.Errorf("scratch_img %s t%d/h%d/s%d: %w", s.From, t, h, sec, err)
+					}
+					buf = append(buf, data...)
+				}
+			}
+		}
+		return os.WriteFile(s.Path, buf, 0o644)
+	}
+	n := s.Tracks * s.Heads * s.Sectors * s.SectorSize
+	if n <= 0 {
+		return fmt.Errorf("scratch_img %s: need from= or full geometry", s.Path)
+	}
+	buf := bytes.Repeat([]byte{0xE5}, n)
+	return os.WriteFile(s.Path, buf, 0o644)
 }
 
 // ansiRE matches CSI sequences (ESC [ ... letter), simple ESC sequences,
@@ -96,6 +154,13 @@ func discoverCases(dir string) ([]*Case, error) {
 func runCase(binary string, c *Case) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(c.TimeoutSec)*time.Second)
 	defer cancel()
+
+	for _, s := range c.Scratch {
+		if err := materializeScratch(s); err != nil {
+			return nil, err
+		}
+		defer os.Remove(s.Path)
+	}
 
 	input := c.Input
 	if !c.RawInput {

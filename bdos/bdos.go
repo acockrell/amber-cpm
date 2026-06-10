@@ -81,6 +81,12 @@ func New(version string, z80 *z80.CPU, mem *memory.Memory, warmBoot func()) *BDO
 // SetWarmBoot sets or replaces the warm-boot callback.
 func (b *BDOS) SetWarmBoot(fn func()) { b.warmBoot = fn }
 
+// ResetDMA restores the DMA address to the 0x0080 default. Real CP/M does
+// this on every warm boot / program load; programs that never call fn 26
+// (SUBMIT among them) depend on it. Without the reset, a previous
+// program's fn 26 setting leaks into the next program's record I/O.
+func (b *BDOS) ResetDMA() { b.dma = bios.AddrDMA }
+
 // Unmount removes the disk image from a drive slot.
 func (b *BDOS) Unmount(driveIdx int) {
 	if driveIdx < 0 || driveIdx >= 16 {

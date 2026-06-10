@@ -380,6 +380,209 @@ runs upstream of the funnel.
 
 ---
 
+## Accuracy audit (June 2026) — why "anything but basic software" fails
+
+A code-verified audit traced the broad failure classes (garbage screens,
+immediate exits, hangs with no input, disk errors) to four root-cause
+clusters. The validation matrix is green only because the corpus is
+small and write-light. Phases G–L below are the fix plan; the running
+deviation inventory lives in `docs/accuracy-audit.md` (Phase G.0).
+
+Verified root causes:
+
+1. **Zero page** (`bios/bios.go installTraps`): 0x0005 holds the trap
+   bytes `D3 00 C9` (`OUT (0),A ; RET`). Real CP/M 2.2 puts `JP <bdos>`
+   there; programs read the word at 0x0006 to size the TPA or jump
+   through it (DDT relocating itself, WordStar overlay loaders, memory
+   probes). In amber they read **0xC900** — trap operand bytes, no BDOS
+   behind it. CCP's TPA clear (0x0100–0xF000) means a jump there
+   NOP-sleds into the BIOS table at 0xE000 → BOOT trap → instant warm
+   boot. This is the "exits immediately" class.
+2. **Disk-image write path broken four ways**:
+   - fn 22 Make File returns 0xFF on image drives (`bdos/file.go`
+     fnMakeFile) — anything creating a file (WordStar .$$$ work files,
+     MBASIC SAVE, PIP-to-image, compilers) fails ⇒ "disk errors".
+   - `writeBlockRecord` (`disk/fsrw.go`) recomputes physical addressing
+     inline **without the skew table**; reads go through `physAddress`
+     which applies it. On skewed Osborne 1 SSSD media writes land on
+     the wrong physical sector.
+   - `blockForRecord` returns `(0, nil)` for an unallocated slot inside
+     an existing extent; `WriteRecord` only allocates on `err != nil`,
+     so the record is written into **block 0 — the directory**.
+   - `WriteRecord` never updates RC/EX or calls `WriteDirectoryEntry`;
+     `fnCloseFile` doesn't flush image-backed metadata — file sizes
+     silently lost. Also: `ccp.mountImage` hardcodes readOnly=true,
+     `BDOS.SaveFile` rejects images (breaks CCP SAVE and the SUBMIT
+     `$$$.SUB` shorten path on image-only setups), IMD WriteSector is
+     in-memory only.
+3. **No Osborne hardware layer**: direct-video games see flat RAM at
+   0xF000 (the ui mirror is output-only); there is **no memory-mapped
+   keyboard matrix** and no bank switching, so titles that scan the
+   keyboard hardware never see a keypress ⇒ "hangs with no input"
+   (matches the LADCONF zero-input-calls finding).
+4. **No interrupt tick**: amber-z80 already exposes `CPU.INT()`,
+   `NMI()`, `IFF1/IFF2`, `IM` (verified against the module source) —
+   wiring a periodic tick is host-side work only, no upstream changes.
+
+Sequencing: G and H are independent and together cover the two largest
+symptom classes for BDOS-respecting software. I is the only path to
+direct-video games and is gated on in-repo research (Tech Manual PDF +
+ROM disassembly — no guessed addresses). J is cheap once I.1's ROM
+disassembly exists. K and L polish utilities and lock everything in.
+
+---
+
+## Phase G — Zero-page fidelity (P0)
+
+Landed June 2026. Implementation surfaced four additional latent bugs,
+all fixed and rowed in `docs/accuracy-audit.md`: (1) CCP initialised
+36-byte FCBs, so FCB2's init wiped the command-tail length byte at
+0x0080 — PIP-class programs saw an empty tail and went interactive;
+(2) the DMA address was never reset between program launches — SUBMIT
+(which never calls fn 26) read records into the previous program's DMA;
+(3) `ccp.runCOM`'s full `bios.Init` re-run replaced main's disk-handler
+dispatch with the CCP's console-only set; (4) `main.go -run` cleared the
+TPA after `bios.Init`, wiping the jump table. Also: fn 10 line reads
+mishandled CRLF-piped input (phantom empty lines) and didn't drain bytes
+stashed by fn 6/11 polls; status-only polls now report a quiet console
+when stdin is a pipe (`pipedConsole()`), since "always ready" made
+MBASIC eat the 'S' of SYSTEM as a break check and DDT abort its dumps.
+
+- [x] **G.0** Create `docs/accuracy-audit.md`: deviation tables for
+  zero page (addr | real 2.2 contents | amber contents | consumers |
+  severity | status), BDOS fns 0–40, the 17 BIOS entries (+ Osborne
+  extension entries 17–42 as a documented gap), memory map vs Osborne
+  1a, hardware I/O & interrupts, and a software failure matrix
+  (title | symptom | root cause | fix phase | validation case).
+  Sources: `reference/cpm-2.2/cpm_22_operating_system_manual.pdf`
+  §5/§6, the alteration guide, the Osborne Tech Manual, `os1-144.rom`.
+- [x] **G.1** Red-first validation cases in `validation/cases/`:
+  `ddt.toml` (prompt + `D100` dump — exercises `(0x0006)`),
+  `stat.toml` (free-space report — fns 27/31), `pip-image-copy.toml`,
+  `mbasic-save.toml`, `submit-image.toml` (write path),
+  `ladder-native.toml` / `catchum.toml` (direct video; `skip` with
+  reason until Phase I).
+- [x] **G.2** Define `AddrBDOSEntry = 0xD206` — consistent with the
+  CCP-base-0xCA00 layout already assumed by `addrAutoCmd = 0xCA07`
+  (standard 60K 2.2 image: BDOS entry = CCP base + 0x806). **Verify
+  against the os1-144.rom WBOOT disassembly before freezing.**
+- [x] **G.3** `installTraps`: 0x0005 becomes `JP AddrBDOSEntry`
+  (`C3 06 D2`) so `(0x0006)` reads a sane TPA top; the
+  `OUT (PortBDOS),A ; RET` trap moves to AddrBDOSEntry. installTraps
+  owns the stub so it survives every program launch (ccp.runCOM clears
+  the TPA then re-runs bios.Init).
+- [x] **G.4** Initialize IOBYTE at 0x0003 at boot (value from the ROM
+  disassembly — don't guess).
+- [x] **G.5** Extend `memory/banks.go SyncCommon` to mirror the new
+  stub region; update the bios.go package doc comment (documents the
+  old layout).
+- [x] **G.6** Verify: unit test pins bytes at 0x0005–0x0007 and that
+  `CALL (0x0006)` reaches BDOS dispatch; `ddt.toml` goes green; all 8
+  existing green cases stay green.
+
+---
+
+## Phase H — Disk-image write path (P0)
+
+Ordered; each step independently testable.
+
+- [x] **H.1** Skew bug: rewrite `writeBlockRecord` (`disk/fsrw.go`) to
+  use `fs.physAddress` exactly like `readBlockRecord`; delete the
+  duplicated inline addressing. Unit test: write/read round-trip on a
+  `DiskParams` with a non-trivial Skew.
+- [x] **H.2** Sparse clobber: `blockForRecord` distinguishes "beyond
+  extents" from "slot is 0"; `WriteRecord` allocates for both and must
+  never write below the first data block.
+- [x] **H.3** Directory persistence: `WriteRecord` reports changed
+  extents; add `FS.FlushEntries` (updates RC and EX/S2, calls
+  `WriteDirectoryEntry`) and `FS.AllocDirEntry` (scan for an 0xE5
+  slot). Wire `fnWriteSequential`, `fnWriteRandom`, `fnCloseFile` to
+  flush; track dir indices for appended extents.
+- [x] **H.4** fn 22 image branch in `fnMakeFile`: AllocDirEntry, zero
+  AL/RC, register openFile, return 0 (0xFF only when directory full).
+- [x] **H.5** `BDOS.SaveFile` image branch via the same FS primitives —
+  un-breaks CCP `SAVE` and SUBMIT `$$$.SUB` shortening on image drives.
+- [x] **H.6** IMD write-back (`disk/imd.go`): serializer (header +
+  per-track records, uncompressed sector type 0x01); dirty-flag flush
+  on WriteSector + Close. `.img` already persists. **TD0 stays
+  read-only** (LZH re-compression not worth it) — document; convert to
+  .img for write use. This reverses the "Out of scope" entry below for
+  IMD/IMG only.
+- [x] **H.7** `ccp.mountImage` honors a read-only toggle instead of
+  hardcoded `true`; surface in operator UI later.
+- [x] **H.8** Verify: `mbasic-save.toml`, `pip-image-copy.toml`,
+  `submit-image.toml` green; fsrw round-trip unit tests including
+  multi-extent (>16K) files and a non-zero user area.
+
+---
+
+## Phase I — Osborne 1a hardware layer (P1)
+
+- [ ] **I.1** Research (blocking, in-repo sources): read the memory-map
+  and keyboard chapters of
+  `reference/Osborne-1/Osborne1TechnicalManual_1982.pdf` (scanned —
+  visual page reads); disassemble `reference/Osborne-1/os1-144.rom`
+  CONST/CONIN for the keyboard matrix address + row-select encoding,
+  and BOOT/WBOOT for the bank-select mechanism and true video base/
+  stride. Deliverable: "Hardware map" section of the audit doc with
+  page/ROM-offset citations. **No address enters Go code without a
+  citation.**
+- [ ] **I.2** New `memory/osborne_bus.go`: shadow-bank read/write
+  hooks — keyboard matrix reads (fed from `bdos.InputRouter` via a
+  host-key → matrix-position table), video RAM at its real address,
+  bank-select handling. Gate via a new `MachineProfile.Hardware` field
+  in `config/machines.go`; reuse the `memory.Banks` machinery.
+- [ ] **I.3** Rewire `ui/osborne_video.go` base/stride from the
+  verified map (config already parameterizes these).
+- [ ] **I.4** Key-release: terminal stdin has no key-up — timed
+  auto-release (key held N ms per byte); document the limitation.
+- [ ] **I.5** Verify: `ladder-native.toml`, `catchum.toml` red→green
+  (un-skip).
+
+---
+
+## Phase J — Interrupt tick (P1)
+
+- [ ] **J.1** In `ccp.runProgram`: when `profile.IRQHz > 0`, call
+  `cpu.INT()` every `cpuHz/IRQHz` emulated cycles (the throttle loop
+  already counts cycles). `INT()` self-gates on IFF1 — safe no-op
+  before EI.
+- [ ] **J.2** ISR source/rate from the I.1 ROM disassembly (what the
+  real Osborne ISR services, at what rate); ship default-off behind
+  the profile field until verified.
+- [ ] **J.3** Verify: red case for an ISR-installing title;
+  regression-run all green cases with the tick enabled.
+
+---
+
+## Phase K — Utility-grade BDOS gaps (P2)
+
+- [ ] **K.1** fn 27: build a real ALV bitmap (`DSM/8+1` bytes) from
+  the directory + reserved dir blocks (AL0/AL1), store at
+  `bios.AddrALV` (after the DPB at 0xE040+15), return its address —
+  makes STAT's free-space math work.
+- [ ] **K.2** fn 46 (CP/M 3): compute from the same ALV builder
+  instead of capacity.
+- [ ] **K.3** fn 16: return 0xFF for an unknown FCB (real 2.2).
+- [ ] **K.4** fn 23: fail if the target name already exists.
+- [ ] **K.5** Console audit: ^S/^Q, ^P, rubout echo semantics vs §5.2
+  (`bdos/console.go`, `bdos/input.go`) — audit first, fix deviations.
+- [ ] **K.6** Flag in audit doc: `absRecord` ignores S2 (fine for
+  floppy-sized files).
+
+---
+
+## Phase L — Validation expansion + audit close-out (P2)
+
+- [ ] **L.1** Red-first cases for each remaining failing title with an
+  available image (WordStar INSTALL, dBase create/append, Turbo Pascal
+  compile-to-disk, DDT breakpoint session).
+- [ ] **L.2** Promote `contains` cases to golden snapshots once stable.
+- [ ] **L.3** Close out every audit-doc row with PASS / DEVIATION /
+  WONTFIX.
+
+---
+
 ## Native disk boot (deferred)
 
 Earlier drafts of this plan included a multi-phase effort to load the
@@ -415,9 +618,11 @@ If we ever revive the work, the bones above are still in the tree.
 
 ## Out of scope (durable)
 
-- IMD/TD0 write-back. Read-only image support is enough for our
-  purposes; period authoring is done with hostfs drives.
-- Hardware-level interrupt emulation beyond what CP/M needs. Period
-  CP/M doesn't depend on accurate IM 2 vector behaviour at the
-  application level.
+- TD0 write-back (LZH re-compression). IMD/IMG write-back was
+  originally here too but is **reversed by Phase H** — the accuracy
+  audit showed write-capable image drives are required for the target
+  software class (WordStar work files, MBASIC SAVE, SUBMIT).
+- Hardware-level interrupt emulation beyond what CP/M needs (full IM 2
+  vector fidelity). A simple periodic `INT()` tick is in scope —
+  Phase J.
 - Sound, modem, serial output beyond stub-completion.

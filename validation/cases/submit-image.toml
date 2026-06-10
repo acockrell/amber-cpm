@@ -1,0 +1,14 @@
+# SUBMIT with drive A as a disk image instead of hostfs: SUBMIT.COM
+# creates A:$$$.SUB on the image, the CCP pops and shortens it record by
+# record via BDOS.SaveFile — the path that used to fail with "save to
+# disk image not yet supported".
+name        = "submit-image"
+config      = "configs/submit-image.toml"
+input       = "PIP A:=B:TEST.SUB\nSUBMIT TEST.SUB\n"
+timeout_sec = 15
+strip_ansi  = true
+contains    = ["A>DIR *.COM", "SUBMIT   COM", "A>DIR *.SUB", "TEST     SUB"]
+
+[[scratch_img]]
+path = "tmp/scratch-submit.img"
+from = "disks/OS1SYSD.TD0"

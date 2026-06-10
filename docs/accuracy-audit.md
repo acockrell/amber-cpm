@@ -1,0 +1,94 @@
+# Accuracy audit — CP/M 2.2 / Osborne 1a
+
+Status: living document. Seeded June 2026 from the Phase G/H audit
+(PLAN.md), updated as phases land. Each row is a deviation from real
+CP/M 2.2 or real Osborne hardware, with the consumer software that
+notices and the fix status.
+
+Sources: `reference/cpm-2.2/cpm_22_operating_system_manual.pdf` §5/§6,
+CP/M 2.2 alteration guide, `reference/Osborne-1/Osborne1TechnicalManual_1982.pdf`,
+`reference/Osborne-1/os1-144.rom`. Hardware-layer rows (Phase I) must
+cite a Tech Manual page or ROM offset before any address enters Go code.
+
+## 1. Zero page (0x0000–0x00FF)
+
+| Addr | Real CP/M 2.2 | Amber (before) | Amber (now) | Consumers | Status |
+|------|---------------|----------------|-------------|-----------|--------|
+| 0x0000-02 | `JP BIOS+3` (WBOOT) | same | same | everything; BIOS-base discovery via (0x0001) | PASS |
+| 0x0003 | IOBYTE, init by cold boot | zeroed memory, never reset | same; warm boot deliberately preserves it | STAT VAL:, redirection-aware apps | PASS (default 0x00 unverified vs real Osborne BIOS — confirm from os1-144.rom, Phase I.1) |
+| 0x0004 | drive/user byte | same | same | CCP, programs probing default drive | PASS |
+| 0x0005-07 | `JP BDOS` — word at 0x0006 = BDOS entry = TPA top | `OUT (0),A; RET` — (0x0006) read as **0xC900** garbage | `JP 0xD206`; trap relocated to 0xD206 (`bios.AddrBDOSEntry`) | DDT (self-relocation), WordStar overlays, anything sizing TPA | **FIXED** (Phase G) — `bios/traps_test.go`, `validation/cases/ddt.toml` |
+| 0x0008-0x38 | RST vectors, free | free RAM | same | ISR-installing programs — no interrupts yet | OPEN (Phase J) |
+| 0x005C / 0x006C | default FCB1/FCB2, **16 bytes each** | CCP zeroed **36 bytes** per FCB → FCB2 init wiped 0x0078-0x008F incl. the tail length byte at 0x0080 | 16-byte init + explicit 0x7C-0x7F (FCB1 CR/R0-R2) clear | PIP and every program parsing the command tail — they saw an empty tail and dropped into interactive mode | **FIXED** (found during G/H) — `validation/cases/pip-image-copy.toml` |
+| 0x0080 | command tail; default DMA, reset to 0x0080 on every program load / warm boot | DMA never reset between programs — fn 26 setting leaked from PIP into SUBMIT | `BDOS.ResetDMA()` on every CCP program load | SUBMIT (never calls fn 26), any default-DMA program run after a fn-26 caller | **FIXED** — `validation/cases/submit-image.toml` |
+
+Also fixed in the same area: `ccp.runCOM` used to re-run `bios.Init`
+with the CCP's console-only handler set, silently replacing main's
+full disk-handler dispatch after the first program launch; and
+`main.go -run` cleared the TPA *after* `bios.Init`, wiping the 0xE000
+jump table. Both now use `bios.ReinstallTables` (memory-only restore).
+
+## 2. BDOS functions (CP/M 2.2 set)
+
+Fns 0–37 + 40 were audited in Phase A (see PLAN.md A.2b table for the
+eight discrepancies fixed there). New findings from Phase G/H:
+
+| Fn | Spec (§5.2) | Deviation found | Status |
+|----|-------------|-----------------|--------|
+| 10 Read Console Buffer | reads a line, echoes | CRLF-piped input produced a phantom empty line after every real line (the '\n' partner of '\r'); no echo in pipe mode; bytes stashed by fn 6/11 polls were lost | **FIXED** — swallowLF + pending-byte drain + echo in `readLineClassic` |
+| 11 Console Status / 6 (0xFE) / BIOS CONST | 0xFF if key pressed | a pipe always has bytes queued, so scripted runs made programs eat input as break-checks (MBASIC ate the 'S' of SYSTEM) or abort listings (DDT) | **POLICY** — status-only polls report quiet console when stdin is a pipe (`pipedConsole()`); blocking reads unaffected. Interactive TTY behavior unchanged |
+| 16 Close File | 0xFF for unknown FCB | returns 0 | OPEN (Phase K) |
+| 20/33 Read Sequential/Random | EOF = error 1 at RC bound | image backend read stale bytes from partially-filled blocks past EOF | **FIXED** — reads bounded by `fileSizeRecords` (extent RC), like real BDOS |
+| 22 Make File | creates dir entry | returned 0xFF on every image drive ("not yet supported") | **FIXED** — `FS.CreateFile`; `bdos/file_image_test.go` |
+| 23 Rename | fail if target exists | doesn't check | OPEN (Phase K) |
+| 27 Get Allocation Vector | HL → ALV bitmap | returns HL=0 — STAT free-space reads garbage | OPEN (Phase K) — `validation/cases/stat.toml` red |
+| 33 Read Random sparse | unallocated block inside file = error 1 | returns zeroed record | OPEN (documented; benign for known software) |
+| — | — | `absRecord` ignores S2: files > 4 MB of seq. I/O misaddress — unreachable on floppies | WONTFIX (documented) |
+
+## 3. Disk / filesystem layer
+
+| Area | Deviation | Status |
+|------|-----------|--------|
+| Write skew | `writeBlockRecord` recomputed addressing without the skew table; on Osborne 1 SSSD every write landed on the wrong physical sector | **FIXED** — writes use `physAddress` like reads; `disk/fsrw_test.go` round-trips with skew |
+| Sparse slot | unallocated slot inside an extent read as "block 0" → record written over the directory | **FIXED** + guard: no file write below the AL0/AL1 directory reservation |
+| Directory metadata | `WriteRecord` never updated RC/EX or persisted entries; file sizes silently lost | **FIXED** — `updateExtentCounts` + flush per write; extent grow claims real slots via `allocDirSlot` |
+| `WriteDirectoryEntry` | wrote `rec[off:off+128]` — data shifted and slice panic for 3 of every 4 directory slots (any entry not at a record boundary) | **FIXED** — `WriteRawSector(lsn, rec)` |
+| Extent order | `FindEntries` returned directory order, but read/write index entries by extent | **FIXED** — sorted by `ExtentNumber` |
+| `ListFiles` pattern | image drives ignored the wildcard → DIR patterns cosmetic and **`ERA *.SUB` deleted the whole drive** (DeleteFiles deletes whatever ListFiles returns) | **FIXED** — `matchWild` filter on image branch |
+| IMD write-back | sector writes mutated memory only; lost on exit | **FIXED** — full-file serialiser (header preserved, uniform sectors re-compressed); `disk/imd_write_test.go` |
+| TD0 writes | accepted in memory, silently dropped on exit | **FIXED** — now fail loudly ("convert to .img"); TD0 stays read-only by design |
+| Runtime mounts | Drive Manager hardcoded read-only | **FIXED** — mounts read-write like config drives |
+| fn 35 size vs spec | non-last extent RC semantics | PASS after `updateExtentCounts` (writes maintain the real invariant) |
+
+## 4. BIOS entries
+
+17-entry HLE jump table at 0xE000 (`OUT (port),A; RET` stubs). All
+console/disk entries dispatch to Go handlers; LIST/PUNCH discard;
+READER returns 0x1A. Osborne BIOS extension entries 17–42 (CONFIG,
+direct video calls, …) are **not implemented** — documented gap, revisit
+with Phase I. Note both CP/M personalities currently install the same
+table; the CPM22 BIOS personality exists but isn't selected at runtime.
+
+## 5. Osborne 1a hardware (Phase I — research pending)
+
+Not emulated: bank switching (ROM/shadow bank), memory-mapped keyboard
+matrix, 6821 PIA, real video addressing (amber mirrors a flat 0xF000
+region for output only), interrupts (amber-z80 exposes `INT()`/IFF —
+wiring is Phase J). Consequence: Osborne-native direct-video titles
+(`disks/catchum-ladder/`) render but never receive keyboard input —
+`validation/cases/catchum-native.toml` documents this red.
+
+Every address for the hardware layer must come from the Tech Manual or
+an os1-144.rom disassembly offset — no folklore constants.
+
+## 6. Software failure matrix
+
+| Title | Symptom (before) | Root cause | Status |
+|-------|------------------|------------|--------|
+| DDT | exited / no dump | (0x0006) garbage; piped-status abort; fn 10 CRLF | GREEN (`ddt`) |
+| PIP → image | "disk errors", interactive mode | fn 22 refusal; FCB2 init wiping tail | GREEN (`pip-image-copy`) |
+| MBASIC SAVE/LOAD | disk error / hang | fn 22; piped-status eating SYSTEM | GREEN (`mbasic-save`) |
+| SUBMIT on image A: | silent no-op | SaveFile refusal; DMA leak from previous program | GREEN (`submit-image`) |
+| STAT free space | wrong/garbage numbers | fn 27 stub | RED (`stat`, Phase K) |
+| CatChum/Ladder native | hang, no input | no keyboard matrix | RED (`catchum-native`, Phase I) |
+| WordStar work files | unverified | was fn 22 refusal — likely fixed, needs a case | TODO (Phase L) |

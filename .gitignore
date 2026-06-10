@@ -21,6 +21,9 @@ disks/
 *.hd
 *.ima
 
+# Validation-harness scratch images (scratch_img in case TOMLs)
+tmp/
+
 # macOS
 .DS_Store
 
