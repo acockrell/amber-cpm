@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/acockrell/amber-cpm/bdos"
 	"github.com/acockrell/amber-cpm/bios"
@@ -33,8 +34,14 @@ type CCP struct {
 	inputRouter  *bdos.InputRouter
 	menuRender   func() // called after operator console closes to repaint menu bar
 	menuTrigger  func() // called when menu key pressed (polling path)
+	cpuHz        float64 // throttle target in Hz (0 = no throttle)
 	quit         bool
 }
+
+// SetCPUClock configures the Z80 throttle target in MHz. Period games
+// (Ladder, CatChum, …) use busy-wait loops calibrated to a 4 MHz Z80;
+// without throttling they run hundreds of times faster than playable.
+func (c *CCP) SetCPUClock(mhz float64) { c.cpuHz = mhz * 1_000_000 }
 
 // SetMenuRender registers a function that repaints the menu bar.
 // Called after the operator console overlay is dismissed.
@@ -303,15 +310,31 @@ func (c *CCP) runCOM(name, args string) {
 
 // runProgram executes Z80 code until the CPU halts.
 // Checks for operator console trigger every ~10,000 steps.
+// Throttles to c.cpuHz (typically 4 MHz) so period games run at the
+// speed their delay loops were calibrated for. Without throttling
+// Ladder etc. spin their input-poll loops at host speed and reprint
+// their UI hundreds of times per real second.
 func (c *CCP) runProgram() {
 	steps := 0
+	var emCycles uint64
+	start := time.Now()
+	const batchTStates = 20_000 // ~5 ms at 4 MHz
+	nextThrottle := uint64(batchTStates)
 	for !c.cpu.Halted {
-		c.cpu.Step()
+		emCycles += uint64(c.cpu.Step())
 		steps++
 		if steps%10000 == 0 && c.inputRouter != nil {
 			if c.inputRouter.CheckMenu() && c.menuTrigger != nil {
 				c.menuTrigger()
 			}
+		}
+		if c.cpuHz > 0 && emCycles >= nextThrottle {
+			emWall := time.Duration(float64(emCycles) / c.cpuHz * float64(time.Second))
+			realWall := time.Since(start)
+			if emWall > realWall {
+				time.Sleep(emWall - realWall)
+			}
+			nextThrottle = emCycles + batchTStates
 		}
 	}
 }

@@ -122,6 +122,9 @@ func main() {
 
 	// CCP and BIOS setup (must come before menu bar — menu bar holds refs to shell)
 	shell := ccp.New(b, diskIO, z80, mem, screen, router)
+	if profile, ok := config.GetMachine(cfg.Machine); ok {
+		shell.SetCPUClock(profile.CPUSpeedMHz)
+	}
 	b.SetWarmBoot(shell.WarmBoot)
 
 	// Build menu bar and wire callbacks
