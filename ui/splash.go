@@ -68,20 +68,42 @@ func boxLine(content string) string {
 	return dim + "│" + reset + padVisible(content, splashInner) + dim + "│" + reset
 }
 
-// padVisible pads (or right-truncates) s to exactly n visible columns,
-// ignoring ANSI escape sequences when counting.
+// padVisible pads (or right-truncates) s to exactly n visible columns.
+// ANSI SGR sequences (CSI … `m`) contribute zero width and are kept
+// intact across the truncation boundary — chopping mid-escape would
+// leak control bytes into the next cell and shift everything after
+// the splash line by a column.
 func padVisible(s string, n int) string {
 	v := visibleLen(s)
 	if v == n {
 		return s
 	}
-	if v > n {
-		// Truncate by rune count (ANSI sequences collapse to 0 width, so rune
-		// iteration is close enough for the plain-text content used here).
-		runes := []rune(s)
-		return string(runes[:n])
+	if v < n {
+		return s + strings.Repeat(" ", n-v)
 	}
-	return s + strings.Repeat(" ", n-v)
+	var b strings.Builder
+	b.Grow(len(s))
+	cols, inEscape := 0, false
+	for _, r := range s {
+		if inEscape {
+			b.WriteRune(r)
+			if r == 'm' {
+				inEscape = false
+			}
+			continue
+		}
+		if r == '\033' {
+			b.WriteRune(r)
+			inEscape = true
+			continue
+		}
+		if cols == n {
+			break
+		}
+		b.WriteRune(r)
+		cols++
+	}
+	return b.String()
 }
 
 func buildSplash(machineName string, cpmVersion string, slots []DriveSlot) []string {
