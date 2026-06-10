@@ -2,6 +2,7 @@ package bdos
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"golang.org/x/term"
@@ -15,6 +16,24 @@ var globalInputRouter *InputRouter
 
 // SetInputRouter wires the goroutine-based stdin reader into the BDOS console.
 func SetInputRouter(r *InputRouter) { globalInputRouter = r }
+
+// consoleSink receives all CP/M console output (raw bytes after ADM-3A →
+// ANSI translation). Defaults to os.Stdout; main.go swaps in a viewport
+// when one is active so output lands inside a fixed-origin box.
+var consoleSink io.Writer = os.Stdout
+
+// SetConsoleSink redirects console output. Pass nil to restore os.Stdout.
+func SetConsoleSink(w io.Writer) {
+	if w == nil {
+		consoleSink = os.Stdout
+		return
+	}
+	consoleSink = w
+}
+
+func outWrite(s string)             { io.WriteString(consoleSink, s) }
+func outWritef(f string, a ...any)  { fmt.Fprintf(consoleSink, f, a...) }
+func outWriteByte(b byte)           { consoleSink.Write([]byte{b}) }
 
 // All non-TTY stdin reads go through os.Stdin one byte at a time so that
 // programs invoked from the CCP (e.g. MBASIC) see the bytes that were
@@ -30,7 +49,7 @@ func (b *BDOS) fnConsoleInput() {
 	if ch == '\r' || ch == '\n' {
 		consoleWrite("\r\n")
 	} else {
-		fmt.Printf("%c", ch)
+		outWriteByte(ch)
 	}
 	b.cpu.A = ch
 	b.cpu.L = ch
@@ -235,7 +254,7 @@ func (b *BDOS) readLine(maxLen int) []byte {
 		default:
 			if ch >= 0x20 && len(buf) < maxLen {
 				buf = append(buf, ch)
-				fmt.Printf("%c", ch)
+				outWriteByte(ch)
 			}
 		}
 	}
@@ -289,7 +308,7 @@ func (b *BDOS) readLineClassic(maxLen int) []byte {
 		default:
 			if ch >= 0x20 && len(buf) < maxLen {
 				buf = append(buf, ch)
-				fmt.Printf("%c", ch)
+				outWriteByte(ch)
 			}
 		}
 	}
@@ -396,12 +415,12 @@ func emitChar(s string) {
 	if outColumns > 0 && outCol >= outColumns {
 		outCol++
 		if outCol >= osborneLogicalCols {
-			fmt.Fprint(os.Stdout, "\r\n")
+			outWrite("\r\n")
 			outCol = 0
 		}
 		return
 	}
-	fmt.Fprint(os.Stdout, s)
+	outWrite(s)
 	outCol++
 }
 
@@ -418,13 +437,13 @@ func consoleWrite(s string) {
 				outState = 0
 				switch ch {
 				case ')':
-					fmt.Fprint(os.Stdout, "\x1b[2m")  // half intensity on
+					outWrite("\x1b[2m")  // half intensity on
 				case '(':
-					fmt.Fprint(os.Stdout, "\x1b[22m") // normal intensity
+					outWrite("\x1b[22m") // normal intensity
 				case '1':
-					fmt.Fprint(os.Stdout, "\x1b[4m")  // underline on
+					outWrite("\x1b[4m")  // underline on
 				case 'm':
-					fmt.Fprint(os.Stdout, "\x1b[24m") // underline off
+					outWrite("\x1b[24m") // underline off
 				case 'g':
 					outGraphics = true
 				case 'G':
@@ -432,37 +451,40 @@ func consoleWrite(s string) {
 				case '=':
 					outState = 2 // cursor address: next byte is row
 				default:
-					fmt.Fprintf(os.Stdout, "\x1b%c", ch)
+					outWritef("\x1b%c", ch)
 				}
 			case 2: // ESC '=' seen — waiting for row byte
 				outCursorRow = ch
 				outState = 3
 			case 3: // waiting for col byte
 				outState = 0
-				fmt.Fprintf(os.Stdout, "\x1b[%d;%dH", int(outCursorRow)+1, int(ch)+1)
+				// Emit CP/M-relative coordinates (1-based). Viewport (if
+				// installed) translates to host origin; raw stdout sees
+				// program-intended absolute moves.
+				outWritef("\x1b[%d;%dH", int(outCursorRow)+1, int(ch)+1)
 				outCol = int(ch)
 			default: // normal output
 				if ch == 0x1b {
 					outState = 1
 				} else if outGraphics && ch <= 0x1F {
 					emitChar(string(osborneGraphics[ch]))
-				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home to row 2
-					fmt.Fprint(os.Stdout, "\x1b[2J\x1b[2;1H")
+				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home
+					outWrite("\x1b[2J\x1b[1;1H")
 					outCol = 0
-				} else if ch == 0x16 { // ^V = Osborne 1 cursor home → row 2 (below amber menubar)
-					fmt.Fprint(os.Stdout, "\x1b[2;1H")
+				} else if ch == 0x16 { // ^V = Osborne 1 cursor home
+					outWrite("\x1b[1;1H")
 					outCol = 0
 				} else if ch == '\r' {
-					fmt.Fprint(os.Stdout, "\r")
+					outWrite("\r")
 					outCol = 0
 				} else if ch == '\n' {
-					fmt.Fprint(os.Stdout, "\r\n")
+					outWrite("\r\n")
 					outCol = 0
 				} else if ch < 0x20 {
 					// other control chars pass through without column tracking
-					fmt.Fprintf(os.Stdout, "%c", ch)
+					outWriteByte(ch)
 				} else {
-					emitChar(fmt.Sprintf("%c", ch))
+					emitChar(string([]byte{ch}))
 				}
 			}
 		}
@@ -471,7 +493,7 @@ func consoleWrite(s string) {
 	// Cooked mode: suppress bare CR
 	for i := 0; i < len(s); i++ {
 		if s[i] != '\r' {
-			fmt.Fprintf(os.Stdout, "%c", s[i])
+			outWriteByte(s[i])
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/acockrell/amber-cpm/bdos"
 	"github.com/acockrell/amber-cpm/bios"
@@ -66,12 +67,31 @@ func main() {
 	// BIOS CONOUT and paint cells get rendered to the host terminal.
 	// Hook is installed on the Memory; renderer.Flush() is called from
 	// cleanup so synthetic fixtures see their final frame.
+	// Viewport: keeps CP/M output inside a fixed cols×rows box at a
+	// known origin so absolute cursor moves don't collide with chrome.
+	// Installed whenever the screen is active; -run / -boot without a
+	// TTY skip it and emit raw to stdout.
+	var viewport *ui.Viewport
+	if screen.Active() {
+		viewport = ui.NewViewport(cfg.Display.Columns, cfg.Display.Rows, os.Stdout)
+		originCol := 1
+		if screen.Width > cfg.Display.Columns {
+			originCol = (screen.Width-cfg.Display.Columns)/2 + 1
+		}
+		viewport.SetOrigin(2, originCol) // row 1 = menu bar
+		bdos.SetConsoleSink(viewport)
+	}
+
 	var video *ui.OsborneVideo
 	if profile, ok := config.GetMachine(cfg.Machine); ok && profile.VideoRAMBase != 0 {
+		var videoOut io.Writer = os.Stdout
+		if viewport != nil {
+			videoOut = viewport
+		}
 		video = ui.NewOsborneVideo(
 			profile.VideoRAMBase, profile.VideoRAMStride,
 			cfg.Display.Columns, cfg.Display.Rows,
-			os.Stdout, ui.DefaultOsborneGlyphs(),
+			videoOut, ui.DefaultOsborneGlyphs(),
 		)
 		mem.SetWriteHook(video.OnWrite)
 	}
@@ -181,6 +201,9 @@ func main() {
 		if video != nil {
 			video.Flush()
 		}
+		if viewport != nil {
+			viewport.Flush()
+		}
 		if screen.Active() {
 			screen.Reset()
 		}
@@ -196,6 +219,24 @@ func main() {
 		}
 	}
 	defer cleanup()
+
+	// Periodic flush so direct-video pokes and console output render
+	// in real time. ~30 Hz is below human flicker perception and well
+	// above any reasonable BDOS write rate.
+	if viewport != nil || video != nil {
+		go func() {
+			t := time.NewTicker(33 * time.Millisecond)
+			defer t.Stop()
+			for range t.C {
+				if video != nil {
+					video.Flush()
+				}
+				if viewport != nil {
+					viewport.Flush()
+				}
+			}
+		}()
+	}
 
 	// Also restore terminal on SIGTERM / unhandled SIGINT
 	sigCh := make(chan os.Signal, 1)

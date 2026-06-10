@@ -1,0 +1,445 @@
+package ui
+
+import (
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf8"
+)
+
+// Viewport is an ANSI/VT100 cell-buffer renderer that keeps CP/M output
+// pinned inside a fixed-size box at a known origin within the host
+// terminal. Programs targeting a 24×80 display (Ladder, CatChum, etc.)
+// can issue absolute cursor moves without colliding with amber's
+// chrome (menu bar row 1, separator row H-1, status bar row H).
+//
+// Write parses incoming bytes (raw printable + a subset of CSI:
+// CUP, CUU/CUD/CUF/CUB, ED, EL, SGR, plus CR/LF/BS/BEL/TAB) and mutates
+// an internal cell buffer. Flush diffs against a shadow and emits the
+// minimal cursor moves + runs to the host terminal at the configured
+// origin.
+type Viewport struct {
+	Cols, Rows int
+	Out        io.Writer
+
+	mu        sync.Mutex
+	cells     []cell // Cols*Rows
+	shadow    []cell
+	dirtyRow  []bool
+	cursor    pos
+	curSGR    string // current active SGR string (raw param body, e.g. "1;31")
+	originRow int    // 1-based row in host terminal
+	originCol int    // 1-based col
+
+	// CSI parser state
+	pState   int    // 0=normal, 1=ESC, 2=CSI body
+	pParams  []byte // raw CSI parameter bytes
+	pBracket bool
+
+	// UTF-8 accumulator for multi-byte runes (Osborne block glyphs etc.)
+	utf8Buf  [4]byte
+	utf8Have int
+	utf8Need int
+}
+
+type cell struct {
+	r   rune
+	sgr string
+}
+
+type pos struct{ row, col int }
+
+// NewViewport allocates a cols×rows viewport rendered to out. Origin
+// must be set before Flush (defaults to 1,1 — top-left of host).
+func NewViewport(cols, rows int, out io.Writer) *Viewport {
+	v := &Viewport{
+		Cols: cols, Rows: rows, Out: out,
+		cells:     make([]cell, cols*rows),
+		shadow:    make([]cell, cols*rows),
+		dirtyRow:  make([]bool, rows),
+		originRow: 1, originCol: 1,
+	}
+	v.clearCells()
+	for i := range v.shadow {
+		v.shadow[i] = cell{r: 0} // force first paint
+	}
+	for i := range v.dirtyRow {
+		v.dirtyRow[i] = true
+	}
+	return v
+}
+
+// SetOrigin sets the 1-based (row, col) of the viewport's top-left
+// inside the host terminal. Triggers a full repaint on next Flush.
+func (v *Viewport) SetOrigin(row, col int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if row < 1 {
+		row = 1
+	}
+	if col < 1 {
+		col = 1
+	}
+	v.originRow, v.originCol = row, col
+	for i := range v.shadow {
+		v.shadow[i] = cell{r: 0}
+	}
+	for i := range v.dirtyRow {
+		v.dirtyRow[i] = true
+	}
+}
+
+// CursorPos returns the current 0-based cursor row/col inside the viewport.
+func (v *Viewport) CursorPos() (row, col int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.cursor.row, v.cursor.col
+}
+
+// Clear blanks the buffer and homes the cursor.
+func (v *Viewport) Clear() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.clearCells()
+	v.cursor = pos{0, 0}
+	for i := range v.dirtyRow {
+		v.dirtyRow[i] = true
+	}
+}
+
+func (v *Viewport) clearCells() {
+	blank := cell{r: ' '}
+	for i := range v.cells {
+		v.cells[i] = blank
+	}
+}
+
+// Write implements io.Writer. Feeds bytes through the CSI parser.
+func (v *Viewport) Write(p []byte) (int, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, b := range p {
+		v.feed(b)
+	}
+	return len(p), nil
+}
+
+func (v *Viewport) feed(b byte) {
+	// Multi-byte UTF-8 continuation
+	if v.utf8Need > 0 {
+		v.utf8Buf[v.utf8Have] = b
+		v.utf8Have++
+		v.utf8Need--
+		if v.utf8Need == 0 {
+			r, _ := utf8.DecodeRune(v.utf8Buf[:v.utf8Have])
+			v.utf8Have = 0
+			v.putRune(r)
+		}
+		return
+	}
+	switch v.pState {
+	case 0:
+		if b == 0x1b {
+			v.pState = 1
+			return
+		}
+		if b >= 0x80 {
+			// UTF-8 lead byte
+			switch {
+			case b&0xE0 == 0xC0:
+				v.utf8Need = 1
+			case b&0xF0 == 0xE0:
+				v.utf8Need = 2
+			case b&0xF8 == 0xF0:
+				v.utf8Need = 3
+			default:
+				// stray continuation — drop
+				return
+			}
+			v.utf8Buf[0] = b
+			v.utf8Have = 1
+			return
+		}
+		v.handleByte(b)
+	case 1:
+		if b == '[' {
+			v.pState = 2
+			v.pParams = v.pParams[:0]
+			return
+		}
+		// Unknown ESC sequence — drop.
+		v.pState = 0
+	case 2:
+		// CSI body: collect params (0x30-0x3F) and intermediates (0x20-0x2F),
+		// terminated by a final byte (0x40-0x7E).
+		if b >= 0x30 && b <= 0x3F {
+			v.pParams = append(v.pParams, b)
+			return
+		}
+		if b >= 0x20 && b <= 0x2F {
+			v.pParams = append(v.pParams, b)
+			return
+		}
+		v.handleCSI(b, string(v.pParams))
+		v.pState = 0
+		v.pParams = v.pParams[:0]
+	}
+}
+
+func (v *Viewport) handleByte(b byte) {
+	switch b {
+	case '\r':
+		v.cursor.col = 0
+	case '\n':
+		v.lineFeed()
+	case '\b':
+		if v.cursor.col > 0 {
+			v.cursor.col--
+		}
+	case '\t':
+		next := (v.cursor.col/8 + 1) * 8
+		if next >= v.Cols {
+			next = v.Cols - 1
+		}
+		v.cursor.col = next
+	case 0x07: // BEL — drop
+	case 0x00:
+		// drop NUL
+	default:
+		if b < 0x20 {
+			return
+		}
+		v.putRune(rune(b))
+	}
+}
+
+func (v *Viewport) putRune(r rune) {
+	if v.cursor.col >= v.Cols {
+		v.cursor.col = 0
+		v.lineFeed()
+	}
+	if v.cursor.row < 0 || v.cursor.row >= v.Rows {
+		return
+	}
+	idx := v.cursor.row*v.Cols + v.cursor.col
+	c := cell{r: r, sgr: v.curSGR}
+	if v.cells[idx] != c {
+		v.cells[idx] = c
+		v.dirtyRow[v.cursor.row] = true
+	}
+	v.cursor.col++
+}
+
+func (v *Viewport) lineFeed() {
+	v.cursor.row++
+	if v.cursor.row >= v.Rows {
+		v.scrollUp()
+		v.cursor.row = v.Rows - 1
+	}
+}
+
+func (v *Viewport) scrollUp() {
+	copy(v.cells, v.cells[v.Cols:])
+	tail := (v.Rows - 1) * v.Cols
+	blank := cell{r: ' ', sgr: v.curSGR}
+	for i := tail; i < len(v.cells); i++ {
+		v.cells[i] = blank
+	}
+	for i := range v.dirtyRow {
+		v.dirtyRow[i] = true
+	}
+}
+
+func (v *Viewport) handleCSI(final byte, params string) {
+	switch final {
+	case 'H', 'f':
+		r, c := csiTwo(params, 1, 1)
+		v.cursor.row = clamp(r-1, 0, v.Rows-1)
+		v.cursor.col = clamp(c-1, 0, v.Cols-1)
+	case 'A':
+		n := csiOne(params, 1)
+		v.cursor.row = clamp(v.cursor.row-n, 0, v.Rows-1)
+	case 'B':
+		n := csiOne(params, 1)
+		v.cursor.row = clamp(v.cursor.row+n, 0, v.Rows-1)
+	case 'C':
+		n := csiOne(params, 1)
+		v.cursor.col = clamp(v.cursor.col+n, 0, v.Cols-1)
+	case 'D':
+		n := csiOne(params, 1)
+		v.cursor.col = clamp(v.cursor.col-n, 0, v.Cols-1)
+	case 'J':
+		n := csiOne(params, 0)
+		v.eraseDisplay(n)
+	case 'K':
+		n := csiOne(params, 0)
+		v.eraseLine(n)
+	case 'm':
+		if params == "" || params == "0" {
+			v.curSGR = ""
+		} else {
+			v.curSGR = params
+		}
+	case 'r':
+		// DECSTBM scroll region — viewport ignores; full buffer is the region.
+	}
+}
+
+func (v *Viewport) eraseDisplay(mode int) {
+	blank := cell{r: ' ', sgr: v.curSGR}
+	switch mode {
+	case 0: // cursor → end
+		start := v.cursor.row*v.Cols + v.cursor.col
+		for i := start; i < len(v.cells); i++ {
+			v.cells[i] = blank
+		}
+		for r := v.cursor.row; r < v.Rows; r++ {
+			v.dirtyRow[r] = true
+		}
+	case 1: // start → cursor
+		end := v.cursor.row*v.Cols + v.cursor.col
+		for i := 0; i <= end && i < len(v.cells); i++ {
+			v.cells[i] = blank
+		}
+		for r := 0; r <= v.cursor.row; r++ {
+			v.dirtyRow[r] = true
+		}
+	default: // 2 or 3: whole screen
+		for i := range v.cells {
+			v.cells[i] = blank
+		}
+		for r := range v.dirtyRow {
+			v.dirtyRow[r] = true
+		}
+	}
+}
+
+func (v *Viewport) eraseLine(mode int) {
+	if v.cursor.row < 0 || v.cursor.row >= v.Rows {
+		return
+	}
+	blank := cell{r: ' ', sgr: v.curSGR}
+	row := v.cursor.row
+	switch mode {
+	case 0:
+		for c := v.cursor.col; c < v.Cols; c++ {
+			v.cells[row*v.Cols+c] = blank
+		}
+	case 1:
+		for c := 0; c <= v.cursor.col && c < v.Cols; c++ {
+			v.cells[row*v.Cols+c] = blank
+		}
+	default:
+		for c := 0; c < v.Cols; c++ {
+			v.cells[row*v.Cols+c] = blank
+		}
+	}
+	v.dirtyRow[row] = true
+}
+
+// Flush emits ANSI to render dirty rows at the configured origin and
+// parks the host cursor at the viewport cursor position.
+func (v *Viewport) Flush() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.Out == nil {
+		return
+	}
+	var buf strings.Builder
+	for row := 0; row < v.Rows; row++ {
+		if !v.dirtyRow[row] {
+			continue
+		}
+		base := row * v.Cols
+		col := 0
+		for col < v.Cols {
+			// Skip clean cells (matches shadow).
+			if v.cells[base+col] == v.shadow[base+col] {
+				col++
+				continue
+			}
+			// Coalesce run sharing SGR until next clean cell or SGR change.
+			start := col
+			sgr := v.cells[base+col].sgr
+			var run []rune
+			for col < v.Cols &&
+				v.cells[base+col] != v.shadow[base+col] &&
+				v.cells[base+col].sgr == sgr {
+				run = append(run, v.cells[base+col].r)
+				v.shadow[base+col] = v.cells[base+col]
+				col++
+			}
+			fmt.Fprintf(&buf, "\x1b[%d;%dH",
+				v.originRow+row, v.originCol+start)
+			if sgr == "" {
+				buf.WriteString("\x1b[0m")
+			} else {
+				fmt.Fprintf(&buf, "\x1b[%sm", sgr)
+			}
+			for _, r := range run {
+				buf.WriteRune(r)
+			}
+		}
+		v.dirtyRow[row] = false
+	}
+	if buf.Len() == 0 {
+		return
+	}
+	fmt.Fprintf(&buf, "\x1b[0m\x1b[%d;%dH",
+		v.originRow+v.cursor.row, v.originCol+v.cursor.col)
+	_, _ = io.WriteString(v.Out, buf.String())
+}
+
+// Reset clears parser state. Call between programs.
+func (v *Viewport) Reset() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.pState = 0
+	v.pParams = v.pParams[:0]
+	v.curSGR = ""
+}
+
+// helpers
+
+func clamp(n, lo, hi int) int {
+	if n < lo {
+		return lo
+	}
+	if n > hi {
+		return hi
+	}
+	return n
+}
+
+func csiOne(params string, def int) int {
+	if params == "" {
+		return def
+	}
+	n, err := strconv.Atoi(params)
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+func csiTwo(params string, defA, defB int) (int, int) {
+	if params == "" {
+		return defA, defB
+	}
+	parts := strings.SplitN(params, ";", 2)
+	a := defA
+	b := defB
+	if parts[0] != "" {
+		if n, err := strconv.Atoi(parts[0]); err == nil {
+			a = n
+		}
+	}
+	if len(parts) == 2 && parts[1] != "" {
+		if n, err := strconv.Atoi(parts[1]); err == nil {
+			b = n
+		}
+	}
+	return a, b
+}
