@@ -299,7 +299,15 @@ func (c *CCP) runCOM(name, args string) {
 	// Save drive/user so we return to the same place after the program exits.
 	savedDrive, savedUser := c.bdos.DriveUser()
 
+	// Real CP/M's CCP pushes the warm-boot vector (0x0000) onto the stack
+	// before jumping to the TPA, so programs that exit via plain RET land
+	// at 0x0000 = JP biosBase+3 = WBOOT. Without this, RET pops random
+	// memory and the CPU runs garbage NOPs into the BIOS jump table.
+	// (LADCONF.COM is one such program — see runtrace investigation.)
 	c.cpu.SP = addrSP
+	c.cpu.SP -= 2
+	c.mem.Write(c.cpu.SP, 0x00)   // lo of return address (0x0000)
+	c.mem.Write(c.cpu.SP+1, 0x00) // hi
 	c.cpu.PC = addrTPA
 	c.cpu.Halted = false
 	c.runProgram()
