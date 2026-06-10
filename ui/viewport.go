@@ -27,7 +27,8 @@ type Viewport struct {
 	mu        sync.Mutex
 	cells     []cell // Cols*Rows
 	shadow    []cell
-	dirtyRow  []bool
+	dirty     []bool // per-cell — true when cells[i] hasn't been flushed since last write
+	dirtyRow  []bool // per-row — fast skip in flush
 	cursor    pos
 	curSGR    string // current active SGR string (raw param body, e.g. "1;31")
 	originRow int    // 1-based row in host terminal
@@ -58,12 +59,16 @@ func NewViewport(cols, rows int, out io.Writer) *Viewport {
 		Cols: cols, Rows: rows, Out: out,
 		cells:     make([]cell, cols*rows),
 		shadow:    make([]cell, cols*rows),
+		dirty:     make([]bool, cols*rows),
 		dirtyRow:  make([]bool, rows),
 		originRow: 1, originCol: 1,
 	}
 	v.clearCells()
 	for i := range v.shadow {
 		v.shadow[i] = cell{r: 0} // force first paint
+	}
+	for i := range v.dirty {
+		v.dirty[i] = true
 	}
 	for i := range v.dirtyRow {
 		v.dirtyRow[i] = true
@@ -86,6 +91,9 @@ func (v *Viewport) SetOrigin(row, col int) {
 	for i := range v.shadow {
 		v.shadow[i] = cell{r: 0}
 	}
+	for i := range v.dirty {
+		v.dirty[i] = true
+	}
 	for i := range v.dirtyRow {
 		v.dirtyRow[i] = true
 	}
@@ -104,6 +112,9 @@ func (v *Viewport) Clear() {
 	defer v.mu.Unlock()
 	v.clearCells()
 	v.cursor = pos{0, 0}
+	for i := range v.dirty {
+		v.dirty[i] = true
+	}
 	for i := range v.dirtyRow {
 		v.dirtyRow[i] = true
 	}
@@ -225,10 +236,14 @@ func (v *Viewport) putRune(r rune) {
 	}
 	idx := v.cursor.row*v.Cols + v.cursor.col
 	c := cell{r: r, sgr: v.curSGR}
-	if v.cells[idx] != c {
-		v.cells[idx] = c
-		v.dirtyRow[v.cursor.row] = true
-	}
+	v.cells[idx] = c
+	// Always mark the cell dirty — even if the new value equals the
+	// shadow. Otherwise an echoed space typed over a position whose
+	// shadow already shows space is silently swallowed, and the
+	// terminal's actual content at that position (which may have
+	// drifted from our shadow) is never overwritten.
+	v.dirty[idx] = true
+	v.dirtyRow[v.cursor.row] = true
 	v.cursor.col++
 }
 
@@ -246,6 +261,9 @@ func (v *Viewport) scrollUp() {
 	blank := cell{r: ' ', sgr: v.curSGR}
 	for i := tail; i < len(v.cells); i++ {
 		v.cells[i] = blank
+	}
+	for i := range v.dirty {
+		v.dirty[i] = true
 	}
 	for i := range v.dirtyRow {
 		v.dirtyRow[i] = true
@@ -289,27 +307,25 @@ func (v *Viewport) handleCSI(final byte, params string) {
 
 func (v *Viewport) eraseDisplay(mode int) {
 	blank := cell{r: ' ', sgr: v.curSGR}
+	dirtyRange := func(start, end int) {
+		for i := start; i < end && i < len(v.cells); i++ {
+			v.cells[i] = blank
+			v.dirty[i] = true
+		}
+	}
 	switch mode {
 	case 0: // cursor → end
-		start := v.cursor.row*v.Cols + v.cursor.col
-		for i := start; i < len(v.cells); i++ {
-			v.cells[i] = blank
-		}
+		dirtyRange(v.cursor.row*v.Cols+v.cursor.col, len(v.cells))
 		for r := v.cursor.row; r < v.Rows; r++ {
 			v.dirtyRow[r] = true
 		}
 	case 1: // start → cursor
-		end := v.cursor.row*v.Cols + v.cursor.col
-		for i := 0; i <= end && i < len(v.cells); i++ {
-			v.cells[i] = blank
-		}
+		dirtyRange(0, v.cursor.row*v.Cols+v.cursor.col+1)
 		for r := 0; r <= v.cursor.row; r++ {
 			v.dirtyRow[r] = true
 		}
 	default: // 2 or 3: whole screen
-		for i := range v.cells {
-			v.cells[i] = blank
-		}
+		dirtyRange(0, len(v.cells))
 		for r := range v.dirtyRow {
 			v.dirtyRow[r] = true
 		}
@@ -322,19 +338,19 @@ func (v *Viewport) eraseLine(mode int) {
 	}
 	blank := cell{r: ' ', sgr: v.curSGR}
 	row := v.cursor.row
+	setRange := func(lo, hi int) {
+		for c := lo; c < hi; c++ {
+			v.cells[row*v.Cols+c] = blank
+			v.dirty[row*v.Cols+c] = true
+		}
+	}
 	switch mode {
 	case 0:
-		for c := v.cursor.col; c < v.Cols; c++ {
-			v.cells[row*v.Cols+c] = blank
-		}
+		setRange(v.cursor.col, v.Cols)
 	case 1:
-		for c := 0; c <= v.cursor.col && c < v.Cols; c++ {
-			v.cells[row*v.Cols+c] = blank
-		}
+		setRange(0, v.cursor.col+1)
 	default:
-		for c := 0; c < v.Cols; c++ {
-			v.cells[row*v.Cols+c] = blank
-		}
+		setRange(0, v.Cols)
 	}
 	v.dirtyRow[row] = true
 }
@@ -355,8 +371,8 @@ func (v *Viewport) Flush() {
 		base := row * v.Cols
 		col := 0
 		for col < v.Cols {
-			// Skip clean cells (matches shadow).
-			if v.cells[base+col] == v.shadow[base+col] {
+			// Skip cells that haven't been touched since last flush.
+			if !v.dirty[base+col] {
 				col++
 				continue
 			}
@@ -364,11 +380,10 @@ func (v *Viewport) Flush() {
 			start := col
 			sgr := v.cells[base+col].sgr
 			var run []rune
-			for col < v.Cols &&
-				v.cells[base+col] != v.shadow[base+col] &&
-				v.cells[base+col].sgr == sgr {
+			for col < v.Cols && v.dirty[base+col] && v.cells[base+col].sgr == sgr {
 				run = append(run, v.cells[base+col].r)
 				v.shadow[base+col] = v.cells[base+col]
+				v.dirty[base+col] = false
 				col++
 			}
 			fmt.Fprintf(&buf, "\x1b[%d;%dH",
