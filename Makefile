@@ -15,11 +15,15 @@ build: build-amber build-tools ## Build the emulator and all tools
 build-amber: ## Build the main emulator binary
 	go build $(GOFLAGS) -o $(BINARY) .
 
-build-tools: ## Build all tools in the cmd directory
+build-tools: build-amber-config ## Build all tools in the cmd directory
 	@for tool in diskinfo extract runtrace validate; do \
 		echo "Building $$tool..."; \
 		go build $(GOFLAGS) -o $(BUILD_DIR)/$$tool ./cmd/$$tool; \
 	done
+
+build-amber-config: ## Build the amber-config TUI tool
+	@echo "Building amber-config..."
+	@cd cmd/amber-config && go build $(GOFLAGS) -o ../../$(BUILD_DIR)/amber-config .
 
 test: ## Run all unit tests
 	go test ./...
