@@ -133,7 +133,7 @@ func (c *CCP) readSubCmd() (string, bool) {
 		}
 	}
 	if cmd != "" {
-		fmt.Printf("%s\r\n", cmd)
+		fmt.Fprintf(bdos.Console(), "%s\r\n", cmd)
 	}
 	return cmd, false
 }
@@ -153,7 +153,7 @@ func (c *CCP) readAutoCmd() (string, bool) {
 	c.mem.Write(addrAutoCmd, 0)
 	cmd := strings.TrimSpace(strings.ToUpper(string(buf)))
 	if cmd != "" {
-		fmt.Printf("%s\r\n", cmd)
+		fmt.Fprintf(bdos.Console(), "%s\r\n", cmd)
 	}
 	return cmd, false
 }
@@ -161,7 +161,7 @@ func (c *CCP) readAutoCmd() (string, bool) {
 // WarmBoot halts the CPU so runProgram() returns, then the CCP restarts.
 // Real CP/M always returns to A: user 0 after a warm boot.
 func (c *CCP) WarmBoot() {
-	fmt.Print("\r\n")
+	fmt.Fprint(bdos.Console(), "\r\n")
 	c.bdos.SetDriveUser(0, 0)
 	c.cpu.Halted = true
 }
@@ -179,9 +179,9 @@ func (c *CCP) Quit() {
 func (c *CCP) prompt() {
 	drive, user := c.bdos.DriveUser()
 	if user == 0 {
-		fmt.Printf("%c>", 'A'+drive)
+		fmt.Fprintf(bdos.Console(), "%c>", 'A'+drive)
 	} else {
-		fmt.Printf("%c%d>", 'A'+drive, user)
+		fmt.Fprintf(bdos.Console(), "%c%d>", 'A'+drive, user)
 	}
 }
 
@@ -225,7 +225,7 @@ func (c *CCP) execute(line string) {
 	case "USER":
 		c.cmdUSER(args)
 	case "EXIT", "QUIT", "BYE":
-		fmt.Print("\r\n")
+		fmt.Fprint(bdos.Console(), "\r\n")
 		c.Quit()
 	default:
 		c.runCOM(cmd, args)
@@ -256,7 +256,7 @@ func (c *CCP) runCOM(name, args string) {
 		data, err = c.bdos.LoadCOM(comName)
 	}
 	if err != nil {
-		fmt.Printf("\r\n%s?\r\n", name)
+		fmt.Fprintf(bdos.Console(), "\r\n%s?\r\n", name)
 		return
 	}
 
@@ -296,7 +296,7 @@ func (c *CCP) runCOM(name, args string) {
 	c.cpu.PC = addrTPA
 	c.cpu.Halted = false
 	c.runProgram()
-	fmt.Print("\r\n")
+	fmt.Fprint(bdos.Console(), "\r\n")
 
 	c.bdos.SetDriveUser(savedDrive, savedUser)
 }

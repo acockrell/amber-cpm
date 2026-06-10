@@ -31,6 +31,11 @@ func SetConsoleSink(w io.Writer) {
 	consoleSink = w
 }
 
+// Console returns the current console sink. CCP and other in-tree
+// writers that need to share the viewport (or stdout) use this instead
+// of writing os.Stdout directly.
+func Console() io.Writer { return consoleSink }
+
 func outWrite(s string)             { io.WriteString(consoleSink, s) }
 func outWritef(f string, a ...any)  { fmt.Fprintf(consoleSink, f, a...) }
 func outWriteByte(b byte)           { consoleSink.Write([]byte{b}) }
