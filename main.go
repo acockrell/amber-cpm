@@ -25,6 +25,7 @@ func main() {
 	comFile    := flag.String("run", "", "run a .COM file directly (bypasses CCP)")
 	bootDrive  := flag.String("boot", "", "boot from disk image on given drive letter (e.g. a)")
 	trace      := flag.Bool("trace", false, "log every BDOS call to stderr")
+	traceBIOS  := flag.Bool("trace-bios", false, "log every BIOS jump-table port hit (CONIN/CONOUT/CONST/...) to stderr")
 	portCat    := flag.String("port-catalog", "", "log untrapped I/O ports to this file (- = stderr); writes a summary on exit")
 	portLive   := flag.Bool("port-live", false, "with -port-catalog: log every untrapped port hit as it happens")
 	flag.Parse()
@@ -199,6 +200,9 @@ func main() {
 	installTap := func() {
 		if tap != nil {
 			tap.Install(z80)
+		}
+		if *traceBIOS {
+			bios.InstallTrace(z80, os.Stderr)
 		}
 	}
 
