@@ -74,9 +74,9 @@ func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *z80.CPU, mem *memory.Memory,
 // Period programs like AUTOST write a length-prefixed command string here
 // before warm-booting; the CCP picks it up and executes it.
 //   [length:1] [chars:length] [terminator:1]
-// Address derived from the Osborne 1 60K CP/M layout (TPA ends at 0xC9FF,
-// CCP starts at 0xCA00, default-command buffer at +7).
-const addrAutoCmd = uint16(0xCA07)
+// Real Osborne CP/M 2.2 v1.4 layout: CCP at 0xCB00 (Tech Manual p.7 —
+// docs/osborne1-hardware.md), default-command buffer at CCP+7.
+const addrAutoCmd = uint16(0xCB07)
 
 // Run is the main CCP loop. Returns when stdin is closed or user quits.
 func (c *CCP) Run() {

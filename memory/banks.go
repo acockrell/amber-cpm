@@ -81,9 +81,10 @@ func (b *Banks) MoveBank(dstBank int, dst uint16, srcBank int, src uint16, count
 //   - 0x0000–0x00FF: system page (warm-boot JP at 0x0000, CALL-5 BDOS
 //     vector at 0x0005, IOBYTE at 0x0003, drive/user at 0x0004, DMA at
 //     0x0080, default FCBs at 0x005C / 0x006C, command tail).
-//   - 0xD200–0xD210: relocated BDOS entry trap (bios.AddrBDOSEntry =
-//     0xD206) that the CALL-5 JP lands on.
-//   - 0xE000–0xE100: BIOS jump table installed by `bios.Init`. Without
+//   - 0xD300–0xD310: relocated BDOS entry trap (bios.AddrBDOSEntry =
+//     0xD306) that the CALL-5 JP lands on.
+//   - 0xE100–0xE200: BIOS jump table + DPB/ALV staging installed by
+//     `bios.Init` and BDOS fns 27/31. Without
 //     this, a program that runs in bank ≠ 0 lands on zeros when it
 //     JPs to the BIOS entry vector.
 //
@@ -91,7 +92,7 @@ func (b *Banks) MoveBank(dstBank int, dst uint16, srcBank int, src uint16, count
 func (b *Banks) SyncCommon() {
 	for i := 1; i < NumBanks; i++ {
 		copy(b.banks[i][:0x100], b.banks[0][:0x100])
-		copy(b.banks[i][0xD200:0xD210], b.banks[0][0xD200:0xD210])
-		copy(b.banks[i][0xE000:0xE100], b.banks[0][0xE000:0xE100])
+		copy(b.banks[i][0xD300:0xD310], b.banks[0][0xD300:0xD310])
+		copy(b.banks[i][0xE100:0xE200], b.banks[0][0xE100:0xE200])
 	}
 }

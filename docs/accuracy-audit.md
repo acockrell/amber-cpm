@@ -84,13 +84,16 @@ address, active-low columns); FDC at 0x2100, PIAs at 0x2900/0x2C00,
 ACIA at 0x2A00; IM 2 interrupts at 60 Hz; console is a TeleVideo
 912/920 subset (amber's translator is missing ESC S/Q/W/E/R/T/L/M).
 
-Implementation gaps (Phase I.2+): no shadow bank, no keyboard matrix,
-no dim plane, no IRQ tick. Plus two found conflicts: amber's HLE trap
-ports 0x00-0x15 collide with the real bank-select ports 0-3 (must be
-relocated), and amber's HLE layout drifts from the real 1.4 addresses
-(BDOS entry 0xD206 vs real 0xD306, BIOS base 0xE000 vs 0xE100, autocmd
-0xCA07 vs 0xCB07). Direct-video titles stay red until then —
-`validation/cases/catchum-native.toml`.
+Implemented (Phase I.2, `hw/osborne.go`): bank flip-flops on ports 0-3
+(trap ports relocated to 0x80-0x95), monitor-ROM reads, keyboard matrix
+at 0x2201-0x2280 fed from host input (cycle-based key release;
+activates on first matrix read so BDOS programs are unaffected), and
+the 1-bit dim plane isolated from char RAM. HLE addresses now match
+real 1.4 (BDOS entry 0xD306, BIOS 0xE100, autocmd 0xCB07). Open: 60 Hz
+IRQ tick (Phase J), TeleVideo ESC S/Q/W/E/R/T/L/M translation, dim
+rendering. CATCHUM turned out to fail on raw BIOS sector I/O, not
+keyboard — green from a disk image (`validation/cases/catchum.toml`,
+live gameplay). The matrix awaits a true Osborne-native binary.
 
 ## 6. Software failure matrix
 

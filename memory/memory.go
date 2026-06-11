@@ -17,6 +17,14 @@ type Memory struct {
 	readHook       func(addr uint16)
 	debugWriteHook func(addr uint16, val byte)
 
+	// Optional hardware bus interceptors (Osborne shadow bank: monitor
+	// ROM, memory-mapped I/O, dim-attribute plane). busRead returning
+	// ok=true overrides the value; busWrite returning true consumes the
+	// write (it must NOT also land in RAM — real hardware has no RAM
+	// access in those states). Nil for every non-Osborne profile.
+	busRead  func(addr uint16) (byte, bool)
+	busWrite func(addr uint16, val byte) bool
+
 	// Optional banked backend. When non-nil, Read/Write route through
 	// banks.active so a SELMEM/SETBNK bank switch redirects CPU memory
 	// access atomically — no swap of the underlying array, no aliasing
@@ -60,9 +68,20 @@ func (m *Memory) SetDebugHooks(read func(addr uint16), write func(addr uint16, v
 	m.debugWriteHook = write
 }
 
+// SetBus installs the hardware-bus interceptors (nil clears).
+func (m *Memory) SetBus(read func(addr uint16) (byte, bool), write func(addr uint16, val byte) bool) {
+	m.busRead = read
+	m.busWrite = write
+}
+
 func (m *Memory) Read(addr uint16) byte {
 	if m.readHook != nil {
 		m.readHook(addr)
+	}
+	if m.busRead != nil {
+		if v, ok := m.busRead(addr); ok {
+			return v
+		}
 	}
 	if m.banks != nil {
 		return m.banks.Read(addr)
@@ -70,6 +89,12 @@ func (m *Memory) Read(addr uint16) byte {
 	return m.data[addr]
 }
 func (m *Memory) Write(addr uint16, val byte) {
+	if m.debugWriteHook != nil {
+		m.debugWriteHook(addr, val)
+	}
+	if m.busWrite != nil && m.busWrite(addr, val) {
+		return
+	}
 	if m.banks != nil {
 		m.banks.Write(addr, val)
 	} else {
@@ -77,9 +102,6 @@ func (m *Memory) Write(addr uint16, val byte) {
 	}
 	if m.writeHook != nil {
 		m.writeHook(addr, val)
-	}
-	if m.debugWriteHook != nil {
-		m.debugWriteHook(addr, val)
 	}
 }
 

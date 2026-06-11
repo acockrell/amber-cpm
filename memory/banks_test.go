@@ -25,8 +25,8 @@ func TestBanks_SyncCommon(t *testing.T) {
 	// Page-0 traps + BIOS jump-table window.
 	b.Write(0x0000, 0xC3)
 	b.Write(0x0005, 0xD3)
-	b.Write(0xE000, 0xD3)
-	b.Write(0xE001, 0x06)
+	b.Write(0xE100, 0xD3)
+	b.Write(0xE101, 0x06)
 
 	// Non-common area: must NOT be mirrored.
 	b.Write(0x8000, 0x42)
@@ -38,7 +38,7 @@ func TestBanks_SyncCommon(t *testing.T) {
 		addr uint16
 		want byte
 	}{
-		{0x0000, 0xC3}, {0x0005, 0xD3}, {0xE000, 0xD3}, {0xE001, 0x06},
+		{0x0000, 0xC3}, {0x0005, 0xD3}, {0xE100, 0xD3}, {0xE101, 0x06},
 	} {
 		if got := b.Read(c.addr); got != c.want {
 			t.Errorf("bank 1 [0x%04X] = 0x%02X, want 0x%02X (common region)", c.addr, got, c.want)

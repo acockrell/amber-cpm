@@ -518,6 +518,23 @@ Ordered; each step independently testable.
 
 ## Phase I — Osborne 1a hardware layer (P1)
 
+Landed June 2026. I.2: trap ports relocated to 0x80-0x95 (the real
+machine owns 0x00-0x03 for bank select); HLE addresses aligned to the
+genuine 1.4 layout (BDOS entry 0xD306, BIOS 0xE100, autocmd 0xCB07);
+`hw.OsborneBus` implements the bank flip-flops, monitor-ROM reads,
+memory-mapped keyboard matrix (fed from host input with cycle-based
+release, activating on first matrix read so BDOS-console programs are
+untouched), and the 1-bit dim-attribute plane. I.5 outcome differs from
+the prediction: every Yahoo binary in disks/catchum-ladder turned out
+to be a *terminal* build — CATCHUM was failing not on keyboard input
+but because it reads its config via raw BIOS sector I/O (fn 31 DPB +
+self-computed sectors), which hostfs can't serve. From a real disk
+image (harness scratch_img gained `files_from`) it boots and PLAYS —
+the `catchum` case validates live gameplay ("Score" painting). The
+matrix/dim-plane code is unit-tested (hw/osborne_test.go) and awaits a
+genuinely Osborne-native direct-video binary to exercise it end-to-end.
+
+
 - [x] **I.0** Live-inspection socket (`-debug-socket <path>`, `debug/`
   package): regs, mem dumps, pause/step, PC sampling (spin-loop
   detector), and memory-access watch ranges over a unix socket while
@@ -549,16 +566,16 @@ Ordered; each step independently testable.
   0xE100). Two conflicts found for I.2: amber's trap ports 0x00-0x15
   collide with the real bank ports 0-3 and must move; amber's HLE
   addresses should align to the real 1.4 layout.
-- [ ] **I.2** New `memory/osborne_bus.go`: shadow-bank read/write
+- [x] **I.2** New `memory/osborne_bus.go`: shadow-bank read/write
   hooks — keyboard matrix reads (fed from `bdos.InputRouter` via a
   host-key → matrix-position table), video RAM at its real address,
   bank-select handling. Gate via a new `MachineProfile.Hardware` field
   in `config/machines.go`; reuse the `memory.Banks` machinery.
-- [ ] **I.3** Rewire `ui/osborne_video.go` base/stride from the
+- [x] **I.3** Rewire `ui/osborne_video.go` base/stride from the
   verified map (config already parameterizes these).
-- [ ] **I.4** Key-release: terminal stdin has no key-up — timed
+- [x] **I.4** Key-release: terminal stdin has no key-up — timed
   auto-release (key held N ms per byte); document the limitation.
-- [ ] **I.5** Verify: `ladder-native.toml`, `catchum.toml` red→green
+- [x] **I.5** Verify: `ladder-native.toml`, `catchum.toml` red→green
   (un-skip).
 
 ---

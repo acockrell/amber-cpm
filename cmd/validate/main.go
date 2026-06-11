@@ -52,6 +52,10 @@ type Case struct {
 // Either From names a source image (any supported format) whose sectors are
 // copied into a raw img — a writable clone of a read-only .td0, say — or
 // the geometry fields describe a blank, freshly-formatted (0xE5) disk.
+// FilesFrom optionally names a host directory whose files are written onto
+// the blank disk through the CP/M filesystem layer — needed by software
+// that reads its files via raw BIOS sector I/O (CATCHUM computes sectors
+// from the DPB itself), which a hostfs mount can't serve.
 type ScratchImg struct {
 	Path       string `toml:"path"`
 	From       string `toml:"from"`
@@ -59,6 +63,7 @@ type ScratchImg struct {
 	Heads      int    `toml:"heads"`
 	Sectors    int    `toml:"sectors"`
 	SectorSize int    `toml:"sector_size"`
+	FilesFrom  string `toml:"files_from"`
 }
 
 func materializeScratch(s ScratchImg) error {
@@ -98,7 +103,69 @@ func materializeScratch(s ScratchImg) error {
 		return fmt.Errorf("scratch_img %s: need from= or full geometry", s.Path)
 	}
 	buf := bytes.Repeat([]byte{0xE5}, n)
-	return os.WriteFile(s.Path, buf, 0o644)
+	if err := os.WriteFile(s.Path, buf, 0o644); err != nil {
+		return err
+	}
+	if s.FilesFrom == "" {
+		return nil
+	}
+
+	geom := disk.Geometry{Tracks: s.Tracks, Heads: s.Heads, Sectors: s.Sectors, SectorSize: s.SectorSize}
+	img, err := disk.OpenIMG(s.Path, false, geom)
+	if err != nil {
+		return err
+	}
+	defer img.Close()
+	// Pin the DPB: auto-detection on a blank disk guesses system tracks
+	// wrong, and the runtime config must agree on where the directory is.
+	params, ok := disk.KnownDPB(geom)
+	if !ok {
+		params = disk.DeriveParams(geom, 3)
+	}
+	drv := disk.NewDriveWithParams(img, params)
+
+	entries, err := os.ReadDir(s.FilesFrom)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(s.FilesFrom, e.Name()))
+		if err != nil {
+			return err
+		}
+		name := strings.ToUpper(e.Name())
+		base, ext := name, ""
+		if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
+			base, ext = name[:dot], name[dot+1:]
+		}
+		var n8 [8]byte
+		var e3 [3]byte
+		copy(n8[:], "        ")
+		copy(e3[:], "   ")
+		copy(n8[:], base)
+		copy(e3[:], ext)
+		entry, idx, err := drv.FS.CreateFile(0, n8, e3)
+		if err != nil {
+			return fmt.Errorf("scratch_img %s: create %s: %w", s.Path, name, err)
+		}
+		ents, idxs := []disk.DirEntry{entry}, []int{idx}
+		for rec := 0; rec*128 < len(data); rec++ {
+			chunk := make([]byte, 128)
+			if c := copy(chunk, data[rec*128:]); c < 128 {
+				for i := c; i < 128; i++ {
+					chunk[i] = 0x1A
+				}
+			}
+			ents, idxs, err = drv.FS.WriteRecord(ents, idxs, rec, chunk)
+			if err != nil {
+				return fmt.Errorf("scratch_img %s: write %s: %w", s.Path, name, err)
+			}
+		}
+	}
+	return nil
 }
 
 // ansiRE matches CSI sequences (ESC [ ... letter), simple ESC sequences,

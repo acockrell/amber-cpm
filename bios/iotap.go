@@ -10,9 +10,10 @@ import (
 )
 
 // IOTap counts port reads and writes and reports a catalog of any
-// port outside the BIOS trap range (0x00–0x15). Period software that
-// pokes real-hardware ports (e.g. 6821 PIA on the Osborne 1) shows up
-// here; the catalog drives Phase D port-emulation decisions.
+// port outside the BIOS trap range (PortBDOS–PortMOVE, 0x80–0x95).
+// Period software that pokes real-hardware ports (e.g. the Osborne 1
+// bank-select references on ports 0x00–0x03) shows up here; the
+// catalog drives port-emulation decisions.
 type IOTap struct {
 	mu       sync.Mutex
 	reads    map[byte]int
@@ -50,7 +51,7 @@ func (t *IOTap) Install(z80 *z80pkg.CPU) {
 		if inner != nil {
 			val = inner(port)
 		}
-		if p > PortMOVE {
+		if p < PortBDOS || p > PortMOVE {
 			t.mu.Lock()
 			t.reads[p]++
 			t.mu.Unlock()
@@ -66,7 +67,7 @@ func (t *IOTap) Install(z80 *z80pkg.CPU) {
 		if outer != nil {
 			outer(port, val)
 		}
-		if p > PortMOVE {
+		if p < PortBDOS || p > PortMOVE {
 			t.mu.Lock()
 			t.writes[p]++
 			set := t.writeSeen[p]

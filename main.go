@@ -15,6 +15,7 @@ import (
 	"github.com/acockrell/amber-cpm/ccp"
 	"github.com/acockrell/amber-cpm/config"
 	"github.com/acockrell/amber-cpm/debug"
+	"github.com/acockrell/amber-cpm/hw"
 	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
 	"github.com/acockrell/amber-cpm/memory"
@@ -64,6 +65,24 @@ func main() {
 	}
 	z80  := z80.New(mem)
 	z80.Reset()
+
+	// Osborne 1/1A hardware bus: bank-select references on ports 0-3,
+	// memory-mapped keyboard matrix, monitor ROM, dim-attribute plane
+	// (docs/osborne1-hardware.md). Native direct-video software scans
+	// the keyboard matrix instead of calling the BIOS — without this it
+	// never sees a keystroke.
+	var bus *hw.OsborneBus
+	if profile, ok := config.GetMachine(cfg.Machine); ok && profile.OsborneBus {
+		rom, err := os.ReadFile("reference/Osborne-1/os1-144.rom")
+		if err != nil {
+			rom = nil // ROM reads return open-bus 0xFF; matrix still works
+		}
+		bus = hw.New(rom,
+			func() uint64 { return z80.Cycles },
+			bdos.PollConsoleByte,
+		)
+		bus.Install(mem)
+	}
 
 	// Live-inspection socket: a Gate() call per instruction (one atomic
 	// load when idle) lets a connected client read registers/memory,
@@ -218,6 +237,30 @@ func main() {
 		tapClose = closer
 	}
 	installTap := func() {
+		// Bank-select port references (0-3) belong to the Osborne bus;
+		// wrap the personality dispatch so they never reach it. Installed
+		// here because bios.Init must have wired the CPU closures first.
+		if bus != nil {
+			innerOut := z80.Out
+			innerIn := z80.In
+			z80.Out = func(port uint16, val byte) {
+				if bus.Port(byte(port)) {
+					return
+				}
+				if innerOut != nil {
+					innerOut(port, val)
+				}
+			}
+			z80.In = func(port uint16) byte {
+				if bus.Port(byte(port)) {
+					return 0xFF // open bus; the reference itself did the work
+				}
+				if innerIn != nil {
+					return innerIn(port)
+				}
+				return 0xFF
+			}
+		}
 		if tap != nil {
 			tap.Install(z80)
 		}

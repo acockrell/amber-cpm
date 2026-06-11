@@ -5,8 +5,8 @@
 //
 //	0x0000: JP biosBase+3                — warm boot (WBOOT entry)
 //	0x0005: JP AddrBDOSEntry             — BDOS entry vector
-//	0xD206: OUT (PortBDOS), A ; RET      — relocated BDOS trap (AddrBDOSEntry)
-//	0xE000: BIOS jump table (entries × 3 bytes each)
+//	0xD306: OUT (PortBDOS), A ; RET      — relocated BDOS trap (AddrBDOSEntry)
+//	0xE100: BIOS jump table (entries × 3 bytes each)
 //
 // The CALL-5 vector is a real JP, not the trap itself: CP/M programs
 // read the word at 0x0006 to find the top of the TPA (= base of the
@@ -27,32 +27,40 @@ import (
 	"github.com/acockrell/amber-cpm/memory"
 )
 
-// I/O port assignments
+// I/O port assignments for amber's HLE trap stubs.
+//
+// These live at 0x80+ because the LOW ports belong to the real machine:
+// the Osborne 1 selects memory banks with value-agnostic OUT references
+// to ports 0x00-0x03 (docs/osborne1-hardware.md). When the traps lived
+// at 0x00-0x15, any native program touching the dim plane or banks fired
+// amber's BDOS/warm-boot handlers instead. The trap ports are an amber
+// implementation detail (only the generated stubs reference them), so
+// they are free to live anywhere real hardware doesn't.
 const (
-	PortBDOS    = 0x00
-	PortWarmBoot = 0x01
+	PortBDOS    = 0x80
+	PortWarmBoot = 0x81
 
 	// BIOS ports — one per BIOS entry point
-	PortBOOT    = 0x02
-	PortWBOOT   = 0x03
-	PortCONST   = 0x04
-	PortCONIN   = 0x05
-	PortCONOUT  = 0x06
-	PortLIST    = 0x07
-	PortAUXOUT  = 0x08
-	PortAUXIN   = 0x09
-	PortHOME    = 0x0A
-	PortSELDSK  = 0x0B
-	PortSETTRK  = 0x0C
-	PortSETSEC  = 0x0D
-	PortSETDMA  = 0x0E
-	PortREAD    = 0x0F
-	PortWRITE   = 0x10
-	PortLISTST  = 0x11
-	PortSECTRAN = 0x12
-	PortSELMEM  = 0x13
-	PortSETBNK  = 0x14
-	PortMOVE    = 0x15
+	PortBOOT    = 0x82
+	PortWBOOT   = 0x83
+	PortCONST   = 0x84
+	PortCONIN   = 0x85
+	PortCONOUT  = 0x86
+	PortLIST    = 0x87
+	PortAUXOUT  = 0x88
+	PortAUXIN   = 0x89
+	PortHOME    = 0x8A
+	PortSELDSK  = 0x8B
+	PortSETTRK  = 0x8C
+	PortSETSEC  = 0x8D
+	PortSETDMA  = 0x8E
+	PortREAD    = 0x8F
+	PortWRITE   = 0x90
+	PortLISTST  = 0x91
+	PortSECTRAN = 0x92
+	PortSELMEM  = 0x93
+	PortSETBNK  = 0x94
+	PortMOVE    = 0x95
 )
 
 // Memory addresses
@@ -63,16 +71,18 @@ const (
 	AddrDrivUser = uint16(0x0004)
 	AddrDMA      = uint16(0x0080)
 	// AddrBDOSEntry is where the CALL-5 JP at 0x0005 lands. Programs read
-	// the word at 0x0006 to size the TPA, so it must be a plausible BDOS
-	// base for a 2.2 system whose BIOS sits at 0xE000: CCP = 0xE000-0x1600
-	// = 0xCA00 (matches ccp's addrAutoCmd), BDOS entry = CCP+0x806 = 0xD206.
-	AddrBDOSEntry = uint16(0xD206)
-	AddrBIOSBase = uint16(0xE000) // BIOS jump table (17 entries × 3 bytes = 51 bytes)
-	AddrDPB      = uint16(0xE040) // Disk Parameter Block written by BDOS fn31 (15 bytes)
+	// the word at 0x0006 to size the TPA, so it must be the genuine
+	// Osborne CP/M 2.2 v1.4 BDOS entry: CCP at 0xCB00, BDOS base 0xD300,
+	// entry 0xD306; BIOS at 0xE100 (Tech Manual p.7/p.64 — see
+	// docs/osborne1-hardware.md). Software that hardcodes 1.4 addresses
+	// finds exactly what a real machine provides.
+	AddrBDOSEntry = uint16(0xD306)
+	AddrBIOSBase = uint16(0xE100) // BIOS jump table (17 entries × 3 bytes = 51 bytes)
+	AddrDPB      = uint16(0xE140) // Disk Parameter Block written by BDOS fn31 (15 bytes)
 	// AddrALV is where BDOS fn 27 stages the current drive's allocation
 	// vector (one bit per block, DSM/8+1 bytes — ≤ 24 bytes for period
 	// floppies). STAT reads it to compute free space.
-	AddrALV = uint16(0xE050)
+	AddrALV = uint16(0xE150)
 )
 
 // Handlers holds all BIOS callback functions provided by the caller.

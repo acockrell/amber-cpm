@@ -1,13 +1,16 @@
 machine = "osborne-1a"
 
+# CATCHUM reads its configuration via raw BIOS sector I/O — it gets the
+# DPB from BDOS fn 31, locates files with fn 17, and computes sectors
+# itself. That only works from a real disk image; the validation harness
+# builds this one from disks/catchum-ladder via scratch_img files_from.
 [drives.a]
-type     = "td0"
-path     = "disks/OS1SYSD.TD0"
-readonly = true
-
-# Osborne-native builds: these poke video RAM and scan the keyboard
-# hardware directly rather than calling the BIOS.
-[drives.b]
-type     = "hostfs"
-path     = "disks/catchum-ladder"
-readonly = true
+type          = "img"
+path          = "tmp/scratch-catchum.img"
+readonly      = false
+system_tracks = 3
+[drives.a.geometry]
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024

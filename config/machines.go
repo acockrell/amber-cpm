@@ -23,11 +23,20 @@ type MachineProfile struct {
 	// preserves the flat-memory behaviour for every non-Executive
 	// profile.
 	Banked bool
+
+	// OsborneBus: emulate the Osborne 1/1A hardware bus — bank-select
+	// I/O references on ports 0-3, memory-mapped keyboard matrix at
+	// 0x2201-0x2280, monitor ROM reads, and the 1-bit dim-attribute
+	// video plane (docs/osborne1-hardware.md). Required by native
+	// direct-video software (CATCHUM, native LADDER) that scans the
+	// keyboard hardware instead of calling the BIOS.
+	OsborneBus bool
 }
 
 var machines = map[string]MachineProfile{
 	"osborne-1": {
 		Name:           "Osborne 1",
+		OsborneBus:     true,
 		CPUSpeedMHz:    4.0,
 		Columns:        52,
 		Rows:           24,
@@ -38,6 +47,7 @@ var machines = map[string]MachineProfile{
 	},
 	"osborne-1a": {
 		Name:           "Osborne 1A",
+		OsborneBus:     true,
 		CPUSpeedMHz:    4.0,
 		Columns:        80, // stock 80-col video (also Osborne 1 + ScreenPak)
 		Rows:           24,

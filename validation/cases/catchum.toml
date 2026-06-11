@@ -1,0 +1,21 @@
+# CatChum (Yahoo Software) booted from a real disk image: it reads its
+# config and data via raw BIOS sector I/O computed from the fn 31 DPB —
+# a hostfs mount can't serve that ("CatChum not configured"). RETURN
+# starts the game; "Score" only paints once gameplay is running. The
+# game loops forever, so the case rides the timeout.
+name          = "catchum"
+config        = "configs/catchum.toml"
+input         = "CATCHUM\n\rjjj"
+raw_input     = true
+timeout_sec   = 20
+strip_ansi    = true
+allow_timeout = true
+contains      = ["CCCCCC", "Score"]
+
+[[scratch_img]]
+path        = "tmp/scratch-catchum.img"
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024
+files_from  = "disks/catchum-ladder"

@@ -35,7 +35,7 @@ var portName = map[byte]string{
 }
 
 // InstallTrace wraps the CPU's In/Out handlers to log every BIOS trap-
-// range port hit (0x00–0x15) to w. Install AFTER bios.Init and after
+// range port hit (PortBDOS–PortMOVE) to w. Install AFTER bios.Init and after
 // any IOTap install, so the trace wrapper sees the personality's
 // handlers untouched. Calls outside the trap range pass through
 // unlogged — those belong to the port catalog.
