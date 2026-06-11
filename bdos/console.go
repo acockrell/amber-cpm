@@ -261,13 +261,26 @@ func startPipeReader() {
 	pipeCh = make(chan byte)
 	go func() {
 		buf := [1]byte{}
+		prev := byte(0)
 		for {
 			n, err := os.Stdin.Read(buf[:])
 			if n == 0 || err != nil {
 				close(pipeCh)
 				return
 			}
-			pipeCh <- buf[0]
+			b := buf[0]
+			// Collapse CRLF → CR at the source: a real CP/M keyboard
+			// sends only CR for Enter. Without this, raw CONIN/fn 1
+			// readers (LADCONF reads the keyboard via BIOS CONIN) see
+			// the '\n' of piped CRLF as a stray keystroke — beep,
+			// re-prompt, exit. A bare '\n' (no preceding '\r') still
+			// passes through for callers piping unix line ends.
+			if b == '\n' && prev == '\r' {
+				prev = 0
+				continue
+			}
+			prev = b
+			pipeCh <- b
 		}
 	}()
 }

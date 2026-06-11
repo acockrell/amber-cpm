@@ -34,13 +34,16 @@ func TestDispatchVersionFilter(t *testing.T) {
 	mem := memory.New()
 	cpu := z80.New(mem)
 
-	// fn 105 (Get Date and Time) is CP/M 3 only; should be rejected in 2.2 mode.
+	// fn 105 (Get Date and Time) is CP/M 3 only; in 2.2 mode it must get
+	// the genuine DRI 2.2 out-of-range return: A=0, HL=0 (the real BDOS
+	// bounds-checks C and returns zeros — copy-protection fingerprints
+	// this; LADCONF's fn 247 probe executes data as code on 0xFF).
 	b22 := New("2.2", cpu, mem, nil)
 	cpu.C = 105
 	cpu.SetDE(0x0100)
 	b22.Dispatch()
-	if cpu.A != 0xFF || cpu.HL() != 0xFFFF {
-		t.Errorf("2.2 mode fn105: A=%02X HL=%04X, want A=FF HL=FFFF", cpu.A, cpu.HL())
+	if cpu.A != 0x00 || cpu.HL() != 0x0000 {
+		t.Errorf("2.2 mode fn105: A=%02X HL=%04X, want A=00 HL=0000 (DRI 2.2 out-of-range return)", cpu.A, cpu.HL())
 	}
 
 	// fn 105 must still be dispatched in 3.0 mode (returns 0, not 0xFF).

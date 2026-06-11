@@ -13,8 +13,11 @@ import (
 // changes (CP/M 3 additions, MP/M splits, etc.) can't regress 2.2.
 
 // CP/M 2.2 defines fns 0–37 + 40. Every other fn that CP/M 3 adds
-// (38, 39, 41–48, 49, 50, 59, 60, 98–112, 152) must trigger the
-// sentinel in 2.2 mode.
+// (38, 39, 41–48, 49, 50, 59, 60, 98–112, 152) must get the genuine
+// DRI 2.2 out-of-range return in 2.2 mode: A=0, HL=0. The real BDOS
+// bounds-checks the function number and returns zeros — and software
+// fingerprints exactly this (LADCONF probes fn 247 and executes data
+// as code when the answer isn't the genuine zero).
 func TestCPM22RejectsCPM3Fns(t *testing.T) {
 	mem := memory.New()
 	cpu := z80.New(mem)
@@ -30,8 +33,8 @@ func TestCPM22RejectsCPM3Fns(t *testing.T) {
 		cpu.C = byte(fn)
 		cpu.SetDE(0x0200)
 		b.Dispatch()
-		if cpu.A != 0xFF || cpu.HL() != 0xFFFF {
-			t.Errorf("fn %d: A=%#02x HL=%#04x, want sentinel (A=0xFF, HL=0xFFFF)",
+		if cpu.A != 0x00 || cpu.HL() != 0x0000 {
+			t.Errorf("fn %d: A=%#02x HL=%#04x, want DRI 2.2 out-of-range return (A=0, HL=0)",
 				fn, cpu.A, cpu.HL())
 		}
 	}
