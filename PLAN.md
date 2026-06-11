@@ -529,7 +529,7 @@ Ordered; each step independently testable.
   cross-checking the ROM disassembly. First use immediately found and
   fixed a real bug: fn 6 (E=0xFF) blocked on an empty-but-open pipe
   instead of polling (Ladder parked inside the BDOS trap).
-- [ ] **I.1** Research (blocking, in-repo sources): read the memory-map
+- [x] **I.1** Research (blocking, in-repo sources): read the memory-map
   and keyboard chapters of
   `reference/Osborne-1/Osborne1TechnicalManual_1982.pdf` (scanned —
   visual page reads); disassemble `reference/Osborne-1/os1-144.rom`
@@ -538,6 +538,17 @@ Ordered; each step independently testable.
   stride. Deliverable: "Hardware map" section of the audit doc with
   page/ROM-offset citations. **No address enters Go code without a
   citation.**
+
+  DONE — deliverable is `docs/osborne1-hardware.md` (cited to Tech
+  Manual pages, os1-144.rom offsets, and the disk-resident 1.4 BIOS
+  extracted from OS1SYSD.TD0's system tracks). Bank select decoded
+  (OUT 0/1 = RAM/ROM+IO, OUT 2/3 = dim plane in/out), keyboard matrix
+  at 0x2201-0x2280 one-hot rows with the full scancode table, FDC/PIA/
+  ACIA map, 60 Hz IM 2 interrupt scheme, TeleVideo 912/920 escape set,
+  and the real 1.4 memory layout (CCP 0xCB00, BDOS entry 0xD306, BIOS
+  0xE100). Two conflicts found for I.2: amber's trap ports 0x00-0x15
+  collide with the real bank ports 0-3 and must move; amber's HLE
+  addresses should align to the real 1.4 layout.
 - [ ] **I.2** New `memory/osborne_bus.go`: shadow-bank read/write
   hooks — keyboard matrix reads (fed from `bdos.InputRouter` via a
   host-key → matrix-position table), video RAM at its real address,

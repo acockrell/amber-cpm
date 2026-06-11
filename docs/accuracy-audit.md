@@ -73,17 +73,24 @@ direct video calls, …) are **not implemented** — documented gap, revisit
 with Phase I. Note both CP/M personalities currently install the same
 table; the CPM22 BIOS personality exists but isn't selected at runtime.
 
-## 5. Osborne 1a hardware (Phase I — research pending)
+## 5. Osborne 1a hardware (Phase I.1 research DONE — see docs/osborne1-hardware.md)
 
-Not emulated: bank switching (ROM/shadow bank), memory-mapped keyboard
-matrix, 6821 PIA, real video addressing (amber mirrors a flat 0xF000
-region for output only), interrupts (amber-z80 exposes `INT()`/IFF —
-wiring is Phase J). Consequence: Osborne-native direct-video titles
-(`disks/catchum-ladder/`) render but never receive keyboard input —
-`validation/cases/catchum-native.toml` documents this red.
+The full cited hardware map lives in `docs/osborne1-hardware.md` (Tech
+Manual pages + os1-144.rom offsets + the disk-resident 1.4 BIOS
+extracted from OS1SYSD.TD0). Headlines: bank select = value-agnostic
+OUT to ports 0-3 (0=all-RAM, 1=ROM+IO, 2/3=dim plane in/out at 0xF000);
+keyboard matrix memory-mapped at 0x2201-0x2280 (one-hot row in the
+address, active-low columns); FDC at 0x2100, PIAs at 0x2900/0x2C00,
+ACIA at 0x2A00; IM 2 interrupts at 60 Hz; console is a TeleVideo
+912/920 subset (amber's translator is missing ESC S/Q/W/E/R/T/L/M).
 
-Every address for the hardware layer must come from the Tech Manual or
-an os1-144.rom disassembly offset — no folklore constants.
+Implementation gaps (Phase I.2+): no shadow bank, no keyboard matrix,
+no dim plane, no IRQ tick. Plus two found conflicts: amber's HLE trap
+ports 0x00-0x15 collide with the real bank-select ports 0-3 (must be
+relocated), and amber's HLE layout drifts from the real 1.4 addresses
+(BDOS entry 0xD206 vs real 0xD306, BIOS base 0xE000 vs 0xE100, autocmd
+0xCA07 vs 0xCB07). Direct-video titles stay red until then —
+`validation/cases/catchum-native.toml`.
 
 ## 6. Software failure matrix
 
