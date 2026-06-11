@@ -20,11 +20,11 @@ import (
 	"github.com/acockrell/amber-cpm/memory"
 )
 
-// holdCycles is how long a host keystroke stays "pressed" in the matrix:
-// ~60 ms at 4 MHz, a few video frames — long enough for a 60 Hz scan
-// loop to see it, short enough that typed text doesn't smear into key
-// repeat.
-const holdCycles = 240_000
+// DefaultHold is how long a host keystroke stays "pressed" in the
+// matrix, in nanoseconds of the wall clock main supplies: ~60 ms, a few
+// video frames — long enough for a 60 Hz scan loop to see it, short
+// enough that typed text doesn't smear into key repeat.
+const DefaultHold = 60_000_000
 
 // OsborneBus implements the shadow-bank devices. All methods run on the
 // emulator goroutine (memory hooks and the CPU Out dispatch), so no
@@ -36,7 +36,8 @@ type OsborneBus struct {
 	rom  []byte       // monitor ROM image (4 KB), nil → reads return 0xFF
 	attr [0x1000]byte // bank-3 dim-attribute plane (0xF000 window)
 
-	cycles func() uint64       // CPU cycle counter for key-release timing
+	clock  func() uint64       // monotonic ticks for key-release timing
+	hold   uint64              // how many clock ticks a key stays pressed
 	keysrc func() (byte, bool) // non-blocking host keystroke source
 
 	// Keyboard matrix state. pressed[row] holds the active column bits;
@@ -50,10 +51,12 @@ type OsborneBus struct {
 	kbActive bool
 }
 
-// New builds a bus. rom is the 4 KB monitor image (may be nil), cycles
-// the CPU cycle counter, keysrc a non-blocking keystroke poll.
-func New(rom []byte, cycles func() uint64, keysrc func() (byte, bool)) *OsborneBus {
-	return &OsborneBus{rom: rom, cycles: cycles, keysrc: keysrc}
+// New builds a bus. rom is the 4 KB monitor image (may be nil), clock a
+// monotonic tick source with hold the press duration in the same units
+// (main passes wall nanoseconds + DefaultHold), keysrc a non-blocking
+// keystroke poll.
+func New(rom []byte, clock func() uint64, hold uint64, keysrc func() (byte, bool)) *OsborneBus {
+	return &OsborneBus{rom: rom, clock: clock, hold: hold, keysrc: keysrc}
 }
 
 // Install attaches the bus to the memory map.
@@ -148,7 +151,7 @@ func (b *OsborneBus) matrixRead(rowMask byte) byte {
 
 // expire releases keys whose hold deadline has passed.
 func (b *OsborneBus) expire() {
-	now := b.cycles()
+	now := b.clock()
 	for row := 0; row < 8; row++ {
 		if b.pressed[row] == 0 {
 			continue
@@ -182,7 +185,7 @@ func (b *OsborneBus) pump() {
 		return // untyped key: drop rather than alias to a wrong position
 	}
 	b.pressed[pos.row] |= 1 << pos.col
-	b.releaseAt[pos.row][pos.col] = b.cycles() + holdCycles
+	b.releaseAt[pos.row][pos.col] = b.clock() + b.hold
 }
 
 // KeyboardActive reports whether a program has read the matrix (and the

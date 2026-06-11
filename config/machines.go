@@ -31,12 +31,19 @@ type MachineProfile struct {
 	// direct-video software (CATCHUM, native LADDER) that scans the
 	// keyboard hardware instead of calling the BIOS.
 	OsborneBus bool
+
+	// IRQHz: periodic maskable-interrupt rate. The Osborne raises one
+	// per 60 Hz video frame (Tech Manual p.73). Delivery is guarded —
+	// see hw.IRQTick — so programs that never install a handler are
+	// unaffected. Zero disables.
+	IRQHz float64
 }
 
 var machines = map[string]MachineProfile{
 	"osborne-1": {
 		Name:           "Osborne 1",
 		OsborneBus:     true,
+		IRQHz:          60,
 		CPUSpeedMHz:    4.0,
 		Columns:        52,
 		Rows:           24,
@@ -48,6 +55,7 @@ var machines = map[string]MachineProfile{
 	"osborne-1a": {
 		Name:           "Osborne 1A",
 		OsborneBus:     true,
+		IRQHz:          60,
 		CPUSpeedMHz:    4.0,
 		Columns:        80, // stock 80-col video (also Osborne 1 + ScreenPak)
 		Rows:           24,

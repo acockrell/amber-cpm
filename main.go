@@ -15,22 +15,22 @@ import (
 	"github.com/acockrell/amber-cpm/ccp"
 	"github.com/acockrell/amber-cpm/config"
 	"github.com/acockrell/amber-cpm/debug"
-	"github.com/acockrell/amber-cpm/hw"
-	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
+	"github.com/acockrell/amber-cpm/hw"
 	"github.com/acockrell/amber-cpm/memory"
 	"github.com/acockrell/amber-cpm/ui"
+	"github.com/acockrell/amber-z80"
 )
 
 func main() {
 	configPath := flag.String("config", "cpm.toml", "path to configuration file")
-	comFile    := flag.String("run", "", "run a .COM file directly (bypasses CCP)")
-	bootDrive  := flag.String("boot", "", "boot from disk image on given drive letter (e.g. a)")
-	trace      := flag.Bool("trace", false, "log every BDOS call to stderr")
-	traceBIOS  := flag.Bool("trace-bios", false, "log every BIOS jump-table port hit (CONIN/CONOUT/CONST/...) to stderr")
-	portCat    := flag.String("port-catalog", "", "log untrapped I/O ports to this file (- = stderr); writes a summary on exit")
-	portLive   := flag.Bool("port-live", false, "with -port-catalog: log every untrapped port hit as it happens")
-	debugSock  := flag.String("debug-socket", "", "unix socket for live CPU/memory inspection (regs, mem, pause, pcsample, watch)")
+	comFile := flag.String("run", "", "run a .COM file directly (bypasses CCP)")
+	bootDrive := flag.String("boot", "", "boot from disk image on given drive letter (e.g. a)")
+	trace := flag.Bool("trace", false, "log every BDOS call to stderr")
+	traceBIOS := flag.Bool("trace-bios", false, "log every BIOS jump-table port hit (CONIN/CONOUT/CONST/...) to stderr")
+	portCat := flag.String("port-catalog", "", "log untrapped I/O ports to this file (- = stderr); writes a summary on exit")
+	portLive := flag.Bool("port-live", false, "with -port-catalog: log every untrapped port hit as it happens")
+	debugSock := flag.String("debug-socket", "", "unix socket for live CPU/memory inspection (regs, mem, pause, pcsample, watch)")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -63,7 +63,7 @@ func main() {
 	} else {
 		mem = memory.New()
 	}
-	z80  := z80.New(mem)
+	z80 := z80.New(mem)
 	z80.Reset()
 
 	// Osborne 1/1A hardware bus: bank-select references on ports 0-3,
@@ -71,6 +71,11 @@ func main() {
 	// (docs/osborne1-hardware.md). Native direct-video software scans
 	// the keyboard matrix instead of calling the BIOS — without this it
 	// never sees a keystroke.
+	var irqTick *hw.IRQTick
+	if profile, ok := config.GetMachine(cfg.Machine); ok && profile.IRQHz > 0 {
+		irqTick = hw.NewIRQTick(z80, mem, profile.CPUSpeedMHz*1_000_000, profile.IRQHz)
+	}
+
 	var bus *hw.OsborneBus
 	if profile, ok := config.GetMachine(cfg.Machine); ok && profile.OsborneBus {
 		rom, err := os.ReadFile("reference/Osborne-1/os1-144.rom")
@@ -78,7 +83,8 @@ func main() {
 			rom = nil // ROM reads return open-bus 0xFF; matrix still works
 		}
 		bus = hw.New(rom,
-			func() uint64 { return z80.Cycles },
+			func() uint64 { return uint64(time.Now().UnixNano()) },
+			hw.DefaultHold,
 			bdos.PollConsoleByte,
 		)
 		bus.Install(mem)
@@ -134,7 +140,7 @@ func main() {
 	}
 
 	diskIO := bios.NewDiskIO(mem)
-	b      := bdos.New(cfg.CPMVersion, z80, mem, nil)
+	b := bdos.New(cfg.CPMVersion, z80, mem, nil)
 	b.Trace = *trace
 	// With the viewport installed, viewport handles wrap and the
 	// BDOS-level Osborne wrap-drop logic would corrupt CSI sequence
@@ -171,6 +177,9 @@ func main() {
 	if dbg != nil {
 		shell.SetDebug(dbg)
 	}
+	if irqTick != nil {
+		shell.SetIRQ(irqTick)
+	}
 
 	// Build menu bar and wire callbacks
 	if screen.Active() && router != nil {
@@ -202,11 +211,11 @@ func main() {
 	}
 
 	h := diskIO.Handlers()
-	h.BDOS     = b.Dispatch
+	h.BDOS = b.Dispatch
 	h.WarmBoot = shell.WarmBoot
-	h.CONST    = func() byte { return b.ConsoleStatus() }
-	h.CONIN    = func() byte { return b.ConsoleIn() }
-	h.CONOUT   = func(ch byte) { b.ConsoleOut(ch) }
+	h.CONST = func() byte { return b.ConsoleStatus() }
+	h.CONIN = func() byte { return b.ConsoleIn() }
+	h.CONOUT = func(ch byte) { b.ConsoleOut(ch) }
 
 	// Bank wiring: SELMEM swaps the CPU-visible bank atomically; SETBNK
 	// stages the source bank for the next MOVE; MOVE does the cross-bank
@@ -340,7 +349,7 @@ func main() {
 		bios.Init(mem, z80, h)
 		syncCommon()
 		installTap()
-		runCOM(z80, mem, *comFile, dbg, func() {
+		runCOM(z80, mem, *comFile, dbg, irqTick, func() {
 			bios.ReinstallTables(bios.NewCPM3(), mem)
 			syncCommon()
 		})
@@ -376,7 +385,7 @@ func openPortCatalog(path string) (io.Writer, func(), error) {
 	return f, func() { _ = f.Close() }, nil
 }
 
-func runCOM(z80 *z80.CPU, mem *memory.Memory, path string, dbg *debug.Controller, reinstall func()) {
+func runCOM(z80 *z80.CPU, mem *memory.Memory, path string, dbg *debug.Controller, irq *hw.IRQTick, reinstall func()) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		log.Fatalf("load %s: %v", path, err)
@@ -397,15 +406,15 @@ func runCOM(z80 *z80.CPU, mem *memory.Memory, path string, dbg *debug.Controller
 	z80.SP = 0xF000
 	z80.PC = 0x0100
 	z80.Halted = false
-	if dbg != nil {
-		for !z80.Halted {
-			dbg.Gate()
-			z80.Step()
-		}
-		return
-	}
+	var cycles uint64
 	for !z80.Halted {
-		z80.Step()
+		if dbg != nil {
+			dbg.Gate()
+		}
+		if irq != nil {
+			irq.Tick(cycles)
+		}
+		cycles += uint64(z80.Step())
 	}
 }
 

@@ -582,14 +582,25 @@ genuinely Osborne-native direct-video binary to exercise it end-to-end.
 
 ## Phase J — Interrupt tick (P1)
 
-- [ ] **J.1** In `ccp.runProgram`: when `profile.IRQHz > 0`, call
+Landed June 2026 as `hw.IRQTick`: 60 Hz per the Tech Manual frame rate,
+wired into both step loops, gated three ways — CPU IFF1 (INT()
+self-gates), and no delivery unless the program selected IM 2 or
+installed code at the IM 0/1 target 0x0038, so a gratuitous EI never
+interrupts into zeroed memory. J.3's red-case search found no
+ISR-installing title in the corpus; covered by hw/irq_test.go (IM 1
+handler runs at a periodic rate; bare-EI and DI programs untouched).
+Known deviation: amber-z80's IM 2 reads the vector from (I<<8)|0xFF
+while the real machine supplies 0xF8 — vector-page-filling programs
+(the common pattern) are unaffected; documented in the audit.
+
+- [x] **J.1** In `ccp.runProgram`: when `profile.IRQHz > 0`, call
   `cpu.INT()` every `cpuHz/IRQHz` emulated cycles (the throttle loop
   already counts cycles). `INT()` self-gates on IFF1 — safe no-op
   before EI.
-- [ ] **J.2** ISR source/rate from the I.1 ROM disassembly (what the
+- [x] **J.2** ISR source/rate from the I.1 ROM disassembly (what the
   real Osborne ISR services, at what rate); ship default-off behind
   the profile field until verified.
-- [ ] **J.3** Verify: red case for an ISR-installing title;
+- [x] **J.3** Verify: red case for an ISR-installing title;
   regression-run all green cases with the tick enabled.
 
 ---

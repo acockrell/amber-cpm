@@ -12,6 +12,7 @@ import (
 	"github.com/acockrell/amber-cpm/debug"
 	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
+	"github.com/acockrell/amber-cpm/hw"
 	"github.com/acockrell/amber-cpm/memory"
 	"github.com/acockrell/amber-cpm/ui"
 )
@@ -36,8 +37,12 @@ type CCP struct {
 	menuTrigger  func() // called when menu key pressed (polling path)
 	cpuHz        float64 // throttle target in Hz (0 = no throttle)
 	dbg          *debug.Controller // optional -debug-socket gate
+	irq          *hw.IRQTick       // optional periodic interrupt (Osborne 60 Hz)
 	quit         bool
 }
+
+// SetIRQ attaches the periodic-interrupt ticker (nil disables).
+func (c *CCP) SetIRQ(t *hw.IRQTick) { c.irq = t }
 
 // SetDebug attaches the live-inspection controller; runProgram gates
 // every instruction through it.
@@ -334,6 +339,9 @@ func (c *CCP) runProgram() {
 	for !c.cpu.Halted {
 		if c.dbg != nil {
 			c.dbg.Gate()
+		}
+		if c.irq != nil {
+			c.irq.Tick(emCycles)
 		}
 		emCycles += uint64(c.cpu.Step())
 		steps++

@@ -14,6 +14,7 @@ func testBus(keys ...byte) (*OsborneBus, *memory.Memory, *uint64) {
 	rom[0] = 0xC3 // recognizable monitor byte
 	b := New(rom,
 		func() uint64 { return cycles },
+		240_000,
 		func() (byte, bool) {
 			if len(queue) == 0 {
 				return 0, false
@@ -93,7 +94,7 @@ func TestMatrixKeyPressAndRelease(t *testing.T) {
 	}
 
 	// After the hold window the key releases.
-	*cycles += holdCycles + 1
+	*cycles += 240_001
 	if got := mem.Read(0x2208); got != 0xFF {
 		t.Errorf("row 3 after hold window = %02X, want FF (released)", got)
 	}
@@ -113,7 +114,7 @@ func TestMatrixSerializesKeystrokes(t *testing.T) {
 	if got := mem.Read(0x2210); got != 0xFF {
 		t.Fatalf("'b' (row 4) appeared while 'a' still held: %02X", got)
 	}
-	*cycles += holdCycles + 1
+	*cycles += 240_001
 	// 'a' released; next scan pumps 'b' (row 4 col 4).
 	if got := mem.Read(0x2210); got != byte(^uint8(1<<4)) {
 		t.Errorf("second key: row 4 = %02X, want %02X", got, byte(^uint8(1<<4)))
