@@ -68,7 +68,11 @@ const (
 	// = 0xCA00 (matches ccp's addrAutoCmd), BDOS entry = CCP+0x806 = 0xD206.
 	AddrBDOSEntry = uint16(0xD206)
 	AddrBIOSBase = uint16(0xE000) // BIOS jump table (17 entries × 3 bytes = 51 bytes)
-	AddrDPB      = uint16(0xE040) // Disk Parameter Block written by BDOS fn31
+	AddrDPB      = uint16(0xE040) // Disk Parameter Block written by BDOS fn31 (15 bytes)
+	// AddrALV is where BDOS fn 27 stages the current drive's allocation
+	// vector (one bit per block, DSM/8+1 bytes — ≤ 24 bytes for period
+	// floppies). STAT reads it to compute free space.
+	AddrALV = uint16(0xE050)
 )
 
 // Handlers holds all BIOS callback functions provided by the caller.

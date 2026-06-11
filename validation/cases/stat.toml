@@ -1,10 +1,10 @@
-# STAT computes free space from the allocation vector returned by BDOS
-# fn 27 — currently a stub returning HL=0, so STAT reads a bogus bitmap
-# at address 0. Red until Phase K (real ALV builder) lands.
+# STAT computes free space by counting zero bits in the allocation
+# vector from BDOS fn 27 (staged at bios.AddrALV) and reads the R/O
+# state via fn 29. The 93k figure pins the ALV against the known
+# contents of the OS1SYSD system disk.
 name        = "stat"
 config      = "configs/ddt.toml"
-input       = "STAT\nBYE\n"
+input       = "STAT\nSTAT A:\nBYE\n"
 timeout_sec = 10
 strip_ansi  = true
-contains    = ["Bytes Remaining On A:"]
-skip        = "fn 27 allocation vector is a stub — un-skip with Phase K (PLAN.md)"
+contains    = ["A: R/O, Space: 93k", "Bytes Remaining On A: 93k"]

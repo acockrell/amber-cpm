@@ -37,11 +37,12 @@ eight discrepancies fixed there). New findings from Phase G/H:
 |----|-------------|-----------------|--------|
 | 10 Read Console Buffer | reads a line, echoes | CRLF-piped input produced a phantom empty line after every real line (the '\n' partner of '\r'); no echo in pipe mode; bytes stashed by fn 6/11 polls were lost | **FIXED** — swallowLF + pending-byte drain + echo in `readLineClassic` |
 | 11 Console Status / 6 (0xFE) / BIOS CONST | 0xFF if key pressed | a pipe always has bytes queued, so scripted runs made programs eat input as break-checks (MBASIC ate the 'S' of SYSTEM) or abort listings (DDT) | **POLICY** — status-only polls report quiet console when stdin is a pipe (`pipedConsole()`); blocking reads unaffected. Interactive TTY behavior unchanged |
-| 16 Close File | 0xFF for unknown FCB | returns 0 | OPEN (Phase K) |
+| 16 Close File | 0xFF for unknown FCB | returned 0 | **FIXED** (Phase K) |
 | 20/33 Read Sequential/Random | EOF = error 1 at RC bound | image backend read stale bytes from partially-filled blocks past EOF | **FIXED** — reads bounded by `fileSizeRecords` (extent RC), like real BDOS |
 | 22 Make File | creates dir entry | returned 0xFF on every image drive ("not yet supported") | **FIXED** — `FS.CreateFile`; `bdos/file_image_test.go` |
-| 23 Rename | fail if target exists | doesn't check | OPEN (Phase K) |
-| 27 Get Allocation Vector | HL → ALV bitmap | returns HL=0 — STAT free-space reads garbage | OPEN (Phase K) — `validation/cases/stat.toml` red |
+| 23 Rename | fail if target exists | didn't check (both backends) | **FIXED** (Phase K) |
+| 27 Get Allocation Vector | HL → ALV bitmap | returned HL=0 — STAT free-space read garbage | **FIXED** (Phase K) — `FS.AllocationVector` staged at `bios.AddrALV` (0xE050); hostfs synthesizes from used records. fn 46 (CP/M 3) now derives free space from the same vector. `stat` case green, pins 93k on OS1SYSD |
+| 1/2/10 console controls | ^S/^Q pause output, ^P printer echo, ^C at column 0 of a fn 10 line warm-boots, rubout echoes the deleted char | none of these implemented; rubout behaves as backspace (`\b \b`) | OPEN — interactive-only fidelity, low symptom value. Rubout-as-backspace is a deliberate modern-terminal deviation (WONTFIX) |
 | 33 Read Random sparse | unallocated block inside file = error 1 | returns zeroed record | OPEN (documented; benign for known software) |
 | — | — | `absRecord` ignores S2: files > 4 MB of seq. I/O misaddress — unreachable on floppies | WONTFIX (documented) |
 
@@ -89,6 +90,6 @@ an os1-144.rom disassembly offset — no folklore constants.
 | PIP → image | "disk errors", interactive mode | fn 22 refusal; FCB2 init wiping tail | GREEN (`pip-image-copy`) |
 | MBASIC SAVE/LOAD | disk error / hang | fn 22; piped-status eating SYSTEM | GREEN (`mbasic-save`) |
 | SUBMIT on image A: | silent no-op | SaveFile refusal; DMA leak from previous program | GREEN (`submit-image`) |
-| STAT free space | wrong/garbage numbers | fn 27 stub | RED (`stat`, Phase K) |
+| STAT free space | wrong/garbage numbers | fn 27 stub | GREEN (`stat`) |
 | CatChum/Ladder native | hang, no input | no keyboard matrix | RED (`catchum-native`, Phase I) |
 | WordStar work files | unverified | was fn 22 refusal — likely fixed, needs a case | TODO (Phase L) |

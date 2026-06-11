@@ -557,17 +557,23 @@ Ordered; each step independently testable.
 
 ## Phase K — Utility-grade BDOS gaps (P2)
 
-- [ ] **K.1** fn 27: build a real ALV bitmap (`DSM/8+1` bytes) from
+Landed June 2026. K.5 audit outcome: ^S/^Q output pause, ^P printer
+echo, and ^C-at-column-0 warm boot are unimplemented (interactive-only
+fidelity, OPEN in docs/accuracy-audit.md); rubout-as-backspace is a
+deliberate modern-terminal deviation (WONTFIX). stat case green —
+pins 93k free on OS1SYSD via the real allocation vector.
+
+- [x] **K.1** fn 27: build a real ALV bitmap (`DSM/8+1` bytes) from
   the directory + reserved dir blocks (AL0/AL1), store at
   `bios.AddrALV` (after the DPB at 0xE040+15), return its address —
   makes STAT's free-space math work.
-- [ ] **K.2** fn 46 (CP/M 3): compute from the same ALV builder
+- [x] **K.2** fn 46 (CP/M 3): compute from the same ALV builder
   instead of capacity.
-- [ ] **K.3** fn 16: return 0xFF for an unknown FCB (real 2.2).
-- [ ] **K.4** fn 23: fail if the target name already exists.
-- [ ] **K.5** Console audit: ^S/^Q, ^P, rubout echo semantics vs §5.2
+- [x] **K.3** fn 16: return 0xFF for an unknown FCB (real 2.2).
+- [x] **K.4** fn 23: fail if the target name already exists.
+- [x] **K.5** Console audit: ^S/^Q, ^P, rubout echo semantics vs §5.2
   (`bdos/console.go`, `bdos/input.go`) — audit first, fix deviations.
-- [ ] **K.6** Flag in audit doc: `absRecord` ignores S2 (fine for
+- [x] **K.6** Flag in audit doc: `absRecord` ignores S2 (fine for
   floppy-sized files).
 
 ---

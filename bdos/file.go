@@ -118,12 +118,14 @@ func (b *BDOS) fnOpenFile() {
 	b.setReturnByte(0)
 }
 
-// fn16: Close File — flush and close.
+// fn16: Close File — flush and close. Real CP/M 2.2 returns 0xFF when
+// the FCB doesn't correspond to an open file (§5.2 "directory code"
+// convention); programs use that to detect a bad close.
 func (b *BDOS) fnCloseFile() {
 	fcbAddr := b.de()
 	of, ok := b.openFiles[fcbAddr]
 	if !ok {
-		b.setReturnByte(0)
+		b.setReturnByte(0xFF)
 		return
 	}
 	if of.hostFile != nil {
@@ -425,6 +427,11 @@ func (b *BDOS) fnRenameFile() {
 			return
 		}
 		newFCB := FCB{Name: newName, Ext: newExt}
+		// Real CP/M 2.2 fails the rename when the target already exists.
+		if disk.FindHostFile(hfs.Path(), b.user, newFCB.Filename(), newFCB.Extension()) != "" {
+			b.setReturnByte(0xFF)
+			return
+		}
 		newPath := disk.HostPath(hfs.Path(), b.user, newFCB.Filename(), newFCB.Extension())
 		if err := os.Rename(oldPath, newPath); err != nil {
 			b.setReturnByte(0xFF)
@@ -436,6 +443,11 @@ func (b *BDOS) fnRenameFile() {
 
 	entries, indices, err := d.FS.FindEntries(b.user, oldFCB.Name, oldFCB.Ext)
 	if err != nil || len(entries) == 0 {
+		b.setReturnByte(0xFF)
+		return
+	}
+	// Real CP/M 2.2 fails the rename when the target already exists.
+	if existing, _, _ := d.FS.FindEntries(b.user, newName, newExt); len(existing) > 0 {
 		b.setReturnByte(0xFF)
 		return
 	}

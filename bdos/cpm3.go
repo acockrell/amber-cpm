@@ -177,17 +177,18 @@ func (b *BDOS) fnGetDiskFreeSpace() {
 		b.setReturnByte(0xFF)
 		return
 	}
-	p := b.drives[drv].Params
-	// Free records ≈ (DSM+1) blocks × records-per-block. Amber doesn't
-	// track per-block allocation status across the whole disk yet, so
-	// report the total capacity — overestimating "free" matches how
-	// CP/M 3 utilities like SHOW treat unmount-time queries.
-	recsPerBlock := (128 << p.BSH) / 128 // == 1 << BSH
-	totalRecs := (p.DSM + 1) * recsPerBlock
+	d := b.drives[drv]
+	freeRecs, err := d.FS.FreeRecords()
+	if err != nil {
+		// Unreadable directory (or hostfs synthetic geometry): fall back
+		// to total capacity rather than failing the call.
+		p := d.Params
+		freeRecs = (p.DSM + 1) * (p.BlockSize() / 128)
+	}
 	addr := b.dma
-	b.mem.Write(addr, byte(totalRecs))
-	b.mem.Write(addr+1, byte(totalRecs>>8))
-	b.mem.Write(addr+2, byte(totalRecs>>16))
+	b.mem.Write(addr, byte(freeRecs))
+	b.mem.Write(addr+1, byte(freeRecs>>8))
+	b.mem.Write(addr+2, byte(freeRecs>>16))
 	b.setReturnByte(0)
 }
 

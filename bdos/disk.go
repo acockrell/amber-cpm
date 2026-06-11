@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/acockrell/amber-cpm/bios"
+	"github.com/acockrell/amber-cpm/disk"
 )
 
 // fn13: Reset Disk System — restores all temporary-R/O drives to R/W,
@@ -93,10 +94,63 @@ func (b *BDOS) fnSetDMAAddress() {
 	b.dma = b.de()
 }
 
-// fn27: Get Allocation Info — returns address of allocation vector in HL.
-// Stub: returns 0 (no allocation vector exposed).
+// fn27: Get Allocation Info — stages the current drive's allocation
+// vector at bios.AddrALV and returns its address in HL. STAT counts the
+// zero bits to report free space. Hostfs drives synthesize a vector from
+// total used records (the host directory has no real block map).
 func (b *BDOS) fnGetAllocationInfo() {
-	b.setReturnWord(0)
+	drv := b.drives[b.drive]
+	if drv == nil {
+		b.setReturnWord(0)
+		return
+	}
+
+	var alv []byte
+	if _, ok := drv.Image.(*disk.HostFSImage); ok {
+		alv = b.hostAllocationVector(drv)
+	} else {
+		var err error
+		alv, err = drv.FS.AllocationVector()
+		if err != nil {
+			b.setReturnWord(0)
+			return
+		}
+	}
+
+	for i, v := range alv {
+		b.mem.Write(bios.AddrALV+uint16(i), v)
+	}
+	b.setReturnWord(bios.AddrALV)
+}
+
+// hostAllocationVector fakes an ALV for a hostfs drive: directory blocks
+// plus enough sequential blocks to cover every file's records.
+func (b *BDOS) hostAllocationVector(drv *Drive) []byte {
+	p := drv.Params
+	alv := make([]byte, p.DSM/8+1)
+	usedRecs := 0
+	if hfs, ok := drv.Image.(*disk.HostFSImage); ok {
+		if files, err := b.hostListFiles(hfs.Path(), b.user, "*.*"); err == nil {
+			for _, f := range files {
+				usedRecs += f.Records
+			}
+		}
+	}
+	recsPerBlock := p.BlockSize() / 128
+	dirBlocks := popcountByte(p.AL0) + popcountByte(p.AL1)
+	usedBlocks := dirBlocks + (usedRecs+recsPerBlock-1)/recsPerBlock
+	for blk := 0; blk < usedBlocks && blk <= p.DSM; blk++ {
+		alv[blk/8] |= 0x80 >> (blk % 8)
+	}
+	return alv
+}
+
+func popcountByte(v byte) int {
+	n := 0
+	for ; v != 0; v &= v - 1 {
+		n++
+	}
+	return n
 }
 
 // fn28: Write Protect Disk — sets the temporary R/O bit for the current

@@ -172,6 +172,52 @@ func (fs *FS) allocDirSlot() (int, error) {
 	return 0, fmt.Errorf("directory full")
 }
 
+// AllocationVector builds the CP/M allocation vector for the disk: one
+// bit per allocation block, bit 7 of byte 0 = block 0, set when the block
+// is in use (directory reservation or referenced by an active extent).
+// This is the bitmap real CP/M keeps per logged-in drive and exposes via
+// BDOS fn 27 — STAT computes free space by counting its zero bits.
+func (fs *FS) AllocationVector() ([]byte, error) {
+	alv := make([]byte, fs.params.DSM/8+1)
+	mark := func(blk int) {
+		if blk >= 0 && blk <= fs.params.DSM {
+			alv[blk/8] |= 0x80 >> (blk % 8)
+		}
+	}
+	for i := 0; i < fs.dirReservedBlocks(); i++ {
+		mark(i)
+	}
+	entries, err := fs.ReadDirectory()
+	if err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		if !entries[i].IsActive() {
+			continue
+		}
+		for _, blk := range entries[i].Blocks(fs.params.BigBlocks) {
+			mark(blk)
+		}
+	}
+	return alv, nil
+}
+
+// FreeRecords returns the number of free 128-byte records on the disk,
+// derived from the allocation vector.
+func (fs *FS) FreeRecords() (int, error) {
+	alv, err := fs.AllocationVector()
+	if err != nil {
+		return 0, err
+	}
+	free := 0
+	for blk := 0; blk <= fs.params.DSM; blk++ {
+		if alv[blk/8]&(0x80>>(blk%8)) == 0 {
+			free++
+		}
+	}
+	return free * (fs.params.BlockSize() / 128), nil
+}
+
 // dirReservedBlocks returns the number of allocation blocks holding the
 // directory (the AL0/AL1 reservation bits). File data never lives there.
 func (fs *FS) dirReservedBlocks() int {
