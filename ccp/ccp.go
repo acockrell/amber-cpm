@@ -9,6 +9,7 @@ import (
 
 	"github.com/acockrell/amber-cpm/bdos"
 	"github.com/acockrell/amber-cpm/bios"
+	"github.com/acockrell/amber-cpm/debug"
 	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
 	"github.com/acockrell/amber-cpm/memory"
@@ -34,8 +35,13 @@ type CCP struct {
 	menuRender   func() // called after operator console closes to repaint menu bar
 	menuTrigger  func() // called when menu key pressed (polling path)
 	cpuHz        float64 // throttle target in Hz (0 = no throttle)
+	dbg          *debug.Controller // optional -debug-socket gate
 	quit         bool
 }
+
+// SetDebug attaches the live-inspection controller; runProgram gates
+// every instruction through it.
+func (c *CCP) SetDebug(d *debug.Controller) { c.dbg = d }
 
 // SetCPUClock configures the Z80 throttle target in MHz. Period games
 // (Ladder, CatChum, …) use busy-wait loops calibrated to a 4 MHz Z80;
@@ -326,6 +332,9 @@ func (c *CCP) runProgram() {
 	const batchTStates = 20_000 // ~5 ms at 4 MHz
 	nextThrottle := uint64(batchTStates)
 	for !c.cpu.Halted {
+		if c.dbg != nil {
+			c.dbg.Gate()
+		}
 		emCycles += uint64(c.cpu.Step())
 		steps++
 		if steps%10000 == 0 && c.inputRouter != nil {

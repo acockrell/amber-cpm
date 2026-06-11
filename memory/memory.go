@@ -10,6 +10,13 @@ type Memory struct {
 	// (0xF000–0xFFFF) to the host terminal. Nil means no hook installed.
 	writeHook func(addr uint16, val byte)
 
+	// Optional debug hooks, independent of writeHook so the debugger's
+	// watchpoints never displace the video mirror. readHook fires on
+	// every Read — including instruction fetches; debug consumers
+	// filter by address range. Installed by the -debug-socket layer.
+	readHook       func(addr uint16)
+	debugWriteHook func(addr uint16, val byte)
+
 	// Optional banked backend. When non-nil, Read/Write route through
 	// banks.active so a SELMEM/SETBNK bank switch redirects CPU memory
 	// access atomically — no swap of the underlying array, no aliasing
@@ -46,7 +53,17 @@ func (m *Memory) Banks() *Banks { return m.banks }
 // keep it fast; defer rendering to a separate tick if needed.
 func (m *Memory) SetWriteHook(fn func(addr uint16, val byte)) { m.writeHook = fn }
 
+// SetDebugHooks installs the debugger's read/write taps (nil clears).
+// Separate from SetWriteHook so watchpoints and the video mirror coexist.
+func (m *Memory) SetDebugHooks(read func(addr uint16), write func(addr uint16, val byte)) {
+	m.readHook = read
+	m.debugWriteHook = write
+}
+
 func (m *Memory) Read(addr uint16) byte {
+	if m.readHook != nil {
+		m.readHook(addr)
+	}
 	if m.banks != nil {
 		return m.banks.Read(addr)
 	}
@@ -60,6 +77,9 @@ func (m *Memory) Write(addr uint16, val byte) {
 	}
 	if m.writeHook != nil {
 		m.writeHook(addr, val)
+	}
+	if m.debugWriteHook != nil {
+		m.debugWriteHook(addr, val)
 	}
 }
 

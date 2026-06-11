@@ -14,6 +14,7 @@ import (
 	"github.com/acockrell/amber-cpm/bios"
 	"github.com/acockrell/amber-cpm/ccp"
 	"github.com/acockrell/amber-cpm/config"
+	"github.com/acockrell/amber-cpm/debug"
 	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
 	"github.com/acockrell/amber-cpm/memory"
@@ -28,6 +29,7 @@ func main() {
 	traceBIOS  := flag.Bool("trace-bios", false, "log every BIOS jump-table port hit (CONIN/CONOUT/CONST/...) to stderr")
 	portCat    := flag.String("port-catalog", "", "log untrapped I/O ports to this file (- = stderr); writes a summary on exit")
 	portLive   := flag.Bool("port-live", false, "with -port-catalog: log every untrapped port hit as it happens")
+	debugSock  := flag.String("debug-socket", "", "unix socket for live CPU/memory inspection (regs, mem, pause, pcsample, watch)")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -62,6 +64,21 @@ func main() {
 	}
 	z80  := z80.New(mem)
 	z80.Reset()
+
+	// Live-inspection socket: a Gate() call per instruction (one atomic
+	// load when idle) lets a connected client read registers/memory,
+	// pause/step, sample PCs, and watch address ranges while software runs.
+	var dbg *debug.Controller
+	if *debugSock != "" {
+		dbg = debug.NewController(z80, mem)
+		dbg.Install()
+		closeSock, err := dbg.Serve(*debugSock)
+		if err != nil {
+			log.Fatalf("debug: %v", err)
+		}
+		defer closeSock()
+		fmt.Fprintf(os.Stderr, "debug socket: %s (nc -U %s, then 'help')\n", *debugSock, *debugSock)
+	}
 
 	// Memory-mapped video mirror for machines that have direct video
 	// RAM (Osborne 1/1A/Executive at 0xF000). Programs that bypass
@@ -132,6 +149,9 @@ func main() {
 		shell.SetCPUClock(profile.CPUSpeedMHz)
 	}
 	b.SetWarmBoot(shell.WarmBoot)
+	if dbg != nil {
+		shell.SetDebug(dbg)
+	}
 
 	// Build menu bar and wire callbacks
 	if screen.Active() && router != nil {
@@ -277,7 +297,7 @@ func main() {
 		bios.Init(mem, z80, h)
 		syncCommon()
 		installTap()
-		runCOM(z80, mem, *comFile, func() {
+		runCOM(z80, mem, *comFile, dbg, func() {
 			bios.ReinstallTables(bios.NewCPM3(), mem)
 			syncCommon()
 		})
@@ -313,7 +333,7 @@ func openPortCatalog(path string) (io.Writer, func(), error) {
 	return f, func() { _ = f.Close() }, nil
 }
 
-func runCOM(z80 *z80.CPU, mem *memory.Memory, path string, reinstall func()) {
+func runCOM(z80 *z80.CPU, mem *memory.Memory, path string, dbg *debug.Controller, reinstall func()) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		log.Fatalf("load %s: %v", path, err)
@@ -334,6 +354,13 @@ func runCOM(z80 *z80.CPU, mem *memory.Memory, path string, reinstall func()) {
 	z80.SP = 0xF000
 	z80.PC = 0x0100
 	z80.Halted = false
+	if dbg != nil {
+		for !z80.Halted {
+			dbg.Gate()
+			z80.Step()
+		}
+		return
+	}
 	for !z80.Halted {
 		z80.Step()
 	}

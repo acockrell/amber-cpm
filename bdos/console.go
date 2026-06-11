@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"golang.org/x/term"
 )
@@ -36,9 +37,9 @@ func SetConsoleSink(w io.Writer) {
 // of writing os.Stdout directly.
 func Console() io.Writer { return consoleSink }
 
-func outWrite(s string)             { io.WriteString(consoleSink, s) }
-func outWritef(f string, a ...any)  { fmt.Fprintf(consoleSink, f, a...) }
-func outWriteByte(b byte)           { consoleSink.Write([]byte{b}) }
+func outWrite(s string)            { io.WriteString(consoleSink, s) }
+func outWritef(f string, a ...any) { fmt.Fprintf(consoleSink, f, a...) }
+func outWriteByte(b byte)          { consoleSink.Write([]byte{b}) }
 
 // All non-TTY stdin reads go through os.Stdin one byte at a time so that
 // programs invoked from the CCP (e.g. MBASIC) see the bytes that were
@@ -85,9 +86,11 @@ func (b *BDOS) fnDirectConsoleIO() {
 	case 0xFF:
 		if ch, ok := b.pollChar(); ok {
 			hasPending = false
-			b.cpu.A = ch; b.cpu.L = ch
+			b.cpu.A = ch
+			b.cpu.L = ch
 		} else {
-			b.cpu.A = 0; b.cpu.L = 0
+			b.cpu.A = 0
+			b.cpu.L = 0
 		}
 	case 0xFE:
 		if pipedConsole() {
@@ -97,9 +100,11 @@ func (b *BDOS) fnDirectConsoleIO() {
 			return
 		}
 		if _, ok := b.pollChar(); ok {
-			b.cpu.A = 0xFF; b.cpu.L = 0xFF
+			b.cpu.A = 0xFF
+			b.cpu.L = 0xFF
 		} else {
-			b.cpu.A = 0; b.cpu.L = 0
+			b.cpu.A = 0
+			b.cpu.L = 0
 		}
 	default:
 		consoleWrite(string([]byte{e}))
@@ -230,7 +235,7 @@ func (b *BDOS) pollChar() (byte, bool) {
 		return 0, false
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		ch, ok := readStdinByte()
+		ch, ok, _ := pollStdinByte()
 		if !ok {
 			return 0, false
 		}
@@ -241,17 +246,59 @@ func (b *BDOS) pollChar() (byte, bool) {
 	return 0, false
 }
 
-// readStdinByte reads exactly one byte from os.Stdin, no buffering.
-// Returns false on EOF or error. Shared by pollChar and readLineClassic
-// so a single source of truth feeds every consumer.
+// Pipe-mode stdin runs through a single reader goroutine feeding a
+// channel, so pollChar can check for data WITHOUT blocking. fn 6 0xFF
+// is a non-blocking poll on real CP/M; reading os.Stdin directly there
+// parked the emulator inside the BDOS trap whenever the pipe was empty
+// but still open (found live via -debug-socket: Ladder stuck at the
+// trap with BC=0006 DE=00FF).
+var (
+	pipeOnce sync.Once
+	pipeCh   chan byte
+)
+
+func startPipeReader() {
+	pipeCh = make(chan byte)
+	go func() {
+		buf := [1]byte{}
+		for {
+			n, err := os.Stdin.Read(buf[:])
+			if n == 0 || err != nil {
+				close(pipeCh)
+				return
+			}
+			pipeCh <- buf[0]
+		}
+	}()
+}
+
+// readStdinByte reads exactly one byte of piped stdin (blocking).
+// Returns false on EOF. Shared by pollChar and readLineClassic so a
+// single source of truth feeds every consumer.
 func readStdinByte() (byte, bool) {
-	buf := [1]byte{}
-	n, err := os.Stdin.Read(buf[:])
-	if n == 0 || err != nil {
+	pipeOnce.Do(startPipeReader)
+	b, ok := <-pipeCh
+	if !ok {
 		stdinEOF = true
 		return 0, false
 	}
-	return buf[0], true
+	return b, true
+}
+
+// pollStdinByte is the non-blocking variant for fn 6 0xFF-style polls.
+// Reports (0, false, false) when the pipe is open but has no byte ready.
+func pollStdinByte() (b byte, ok bool, eof bool) {
+	pipeOnce.Do(startPipeReader)
+	select {
+	case b, open := <-pipeCh:
+		if !open {
+			stdinEOF = true
+			return 0, false, true
+		}
+		return b, true, false
+	default:
+		return 0, false, false
+	}
 }
 
 // readLine reads a line with basic editing support (backspace, Ctrl-C, Ctrl-X).
@@ -372,6 +419,12 @@ func (b *BDOS) readLineClassic(maxLen int) []byte {
 }
 
 func rawReadByte() byte {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		// Pipe mode: all stdin flows through the reader goroutine —
+		// a direct os.Stdin.Read here would race it for bytes.
+		b, _ := readStdinByte()
+		return b // 0 at EOF, matching the old short-read behaviour
+	}
 	buf := [1]byte{}
 	os.Stdin.Read(buf[:])
 	return buf[0]
@@ -424,15 +477,16 @@ var osborneGraphics = [...]rune{
 
 // ADM-3A → ANSI output translation state machine.
 // Sequences handled:
-//   0x16 (^V)          → ESC[2;1H        (Osborne 1 cursor home → CP/M viewport top)
-//   0x1A (^Z)          → ESC[2J ESC[2;1H (clear screen + home)
-//   ESC )              → ESC[2m          (half intensity / dim on)
-//   ESC (              → ESC[22m         (normal intensity)
-//   ESC 1              → ESC[4m          (underline on)
-//   ESC m              → ESC[24m         (underline off)
-//   ESC g              → enter graphics mode (chars 0x01–0x1A → block glyphs)
-//   ESC G              → exit  graphics mode
-//   ESC = row col      → ESC[r+1;c+1H    (cursor position, 0-based raw bytes)
+//
+//	0x16 (^V)          → ESC[2;1H        (Osborne 1 cursor home → CP/M viewport top)
+//	0x1A (^Z)          → ESC[2J ESC[2;1H (clear screen + home)
+//	ESC )              → ESC[2m          (half intensity / dim on)
+//	ESC (              → ESC[22m         (normal intensity)
+//	ESC 1              → ESC[4m          (underline on)
+//	ESC m              → ESC[24m         (underline off)
+//	ESC g              → enter graphics mode (chars 0x01–0x1A → block glyphs)
+//	ESC G              → exit  graphics mode
+//	ESC = row col      → ESC[r+1;c+1H    (cursor position, 0-based raw bytes)
 var (
 	outCursorRow byte
 	outState     int  // 0=normal 1=ESC 2=ESC= row pending 3=ESC= col pending
@@ -494,11 +548,11 @@ func consoleWrite(s string) {
 				outState = 0
 				switch ch {
 				case ')':
-					outWrite("\x1b[2m")  // half intensity on
+					outWrite("\x1b[2m") // half intensity on
 				case '(':
 					outWrite("\x1b[22m") // normal intensity
 				case '1':
-					outWrite("\x1b[4m")  // underline on
+					outWrite("\x1b[4m") // underline on
 				case 'm':
 					outWrite("\x1b[24m") // underline off
 				case 'g':

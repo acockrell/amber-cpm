@@ -32,6 +32,9 @@ Launch the emulator:
 ./amber -config osborne.toml        # boot with Osborne Executive disks
 ./amber -run file.com               # run a .COM file directly (CI/testing)
 ./amber -trace                      # enable Z80 instruction trace output
+./amber -debug-socket /tmp/a.sock   # live CPU/memory inspection socket
+                                    #   (nc -U /tmp/a.sock, then 'help':
+                                    #    regs/mem/pause/step/pcsample/watch)
 ```
 
 ## Architecture

@@ -518,6 +518,17 @@ Ordered; each step independently testable.
 
 ## Phase I — Osborne 1a hardware layer (P1)
 
+- [x] **I.0** Live-inspection socket (`-debug-socket <path>`, `debug/`
+  package): regs, mem dumps, pause/step, PC sampling (spin-loop
+  detector), and memory-access watch ranges over a unix socket while
+  software runs. One atomic load per instruction when idle; all
+  CPU/memory access executes on the emulator goroutine via a request
+  queue (read-only commands fall back to unsynchronized reads when the
+  emulator is parked). Built as tooling for I.1/I.2: `watch` over a
+  candidate address range is the empirical keyboard-matrix detector,
+  cross-checking the ROM disassembly. First use immediately found and
+  fixed a real bug: fn 6 (E=0xFF) blocked on an empty-but-open pipe
+  instead of polling (Ladder parked inside the BDOS trap).
 - [ ] **I.1** Research (blocking, in-repo sources): read the memory-map
   and keyboard chapters of
   `reference/Osborne-1/Osborne1TechnicalManual_1982.pdf` (scanned —
