@@ -158,7 +158,7 @@ func TestSparseWriteDoesNotClobberDirectory(t *testing.T) {
 	if entries, indices, err = fs.WriteRecord(entries, indices, 0, payload); err != nil {
 		t.Fatalf("WriteRecord 0: %v", err)
 	}
-	if entries, indices, err = fs.WriteRecord(entries, indices, 80, payload); err != nil {
+	if _, _, err = fs.WriteRecord(entries, indices, 80, payload); err != nil {
 		t.Fatalf("WriteRecord 80: %v", err)
 	}
 

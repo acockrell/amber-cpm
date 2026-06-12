@@ -3,7 +3,6 @@ package ccp
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -526,8 +525,4 @@ func parseDrivePattern(arg string, currentDrive int) (int, string) {
 		return drv, arg[2:]
 	}
 	return currentDrive, arg
-}
-
-func exitErr(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "\r\n"+format+"\r\n", args...)
 }

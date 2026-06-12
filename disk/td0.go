@@ -17,19 +17,12 @@ type td0Image struct {
 	tracks   []imdTrack // reuse imdTrack/imdSector structs
 }
 
-// TD0 header (12 bytes)
-type td0Header struct {
-	Sig        [2]byte // "TD" = normal, "td" = LZSS compressed
-	Sequence   byte
-	CheckSig   byte
-	Version    byte
-	DataRate   byte
-	DriveType  byte
-	Stepping   byte
-	DOSAlloc   byte
-	Sides      byte
-	CRC        uint16
-}
+// TD0 main header layout (12 bytes; parsed inline, kept for reference):
+//
+//	Sig[2]    "TD" = normal, "td" = LZSS compressed
+//	Sequence, CheckSig, Version, DataRate,
+//	DriveType, Stepping, DOSAlloc, Sides     1 byte each
+//	CRC       uint16
 
 // TD0 track header (4 bytes)
 type td0TrackHdr struct {

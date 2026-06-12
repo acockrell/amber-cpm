@@ -35,9 +35,8 @@ type Viewport struct {
 	originCol int    // 1-based col
 
 	// CSI parser state
-	pState   int    // 0=normal, 1=ESC, 2=CSI body
-	pParams  []byte // raw CSI parameter bytes
-	pBracket bool
+	pState  int    // 0=normal, 1=ESC, 2=CSI body
+	pParams []byte // raw CSI parameter bytes
 
 	// UTF-8 accumulator for multi-byte runes (Osborne block glyphs etc.)
 	utf8Buf  [4]byte

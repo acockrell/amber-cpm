@@ -232,10 +232,6 @@ func (b *BDOS) SaveFile(driveIdx, user int, nameExt string, data []byte) error {
 
 // ----- internal helpers -----
 
-func (b *BDOS) loadFileFromDrive(driveIdx, user int, name, ext string) ([]byte, error) {
-	return b.loadFileFromDriveOpts(driveIdx, user, name, ext, false)
-}
-
 // loadFileFromDriveOpts loads a file. trimEOF=true stops at 0x1A (text files);
 // false loads all allocated records (binary files like .COM).
 func (b *BDOS) loadFileFromDriveOpts(driveIdx, user int, name, ext string, trimEOF bool) ([]byte, error) {

@@ -206,9 +206,6 @@ func (b *BDOS) setReturnWord(val uint16) {
 // de returns the DE register pair (primary BDOS parameter).
 func (b *BDOS) de() uint16 { return b.cpu.DE() }
 
-// currentDriveLetter returns 'A'+drive.
-func (b *BDOS) currentDriveLetter() byte { return 'A' + byte(b.drive) }
-
 // parityEven reports even parity of b (Z80 P/V flag semantics for OR A).
 func parityEven(v byte) bool {
 	v ^= v >> 4
