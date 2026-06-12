@@ -1,0 +1,13 @@
+# L.1: DDT breakpoint session. Assembles a 3-instruction program in the
+# TPA (A command, 8080 mnemonics), runs it with a breakpoint at the JMP
+# (G100,103), and checks the register dump shows the program actually
+# executed: MVI A,05 / INR A leaves A=06 at the break. Exercises the
+# RST 7 breakpoint patch/restore path and DDT's register snapshot — a
+# class of zero-page + flags fidelity beyond the existing ddt.toml
+# dump case.
+name        = "ddt-breakpoint"
+config      = "configs/ddt.toml"
+input       = "DDT\nA100\nMVI A,5\nINR A\nJMP 0\n\nG100,103\nX\nG0\nBYE\n"
+timeout_sec = 10
+strip_ansi  = true
+contains    = ["DDT VERS", "*0103", "A=06"]

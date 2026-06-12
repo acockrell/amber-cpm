@@ -28,13 +28,87 @@ type openFile struct {
 
 // openFiles maps FCB address → open file state.
 // CP/M doesn't have file handles; the FCB is the handle.
+//
+// Because the FCB itself is the handle, real CP/M 2.2 keeps no
+// out-of-FCB state at all: a program may legally open a file at one
+// address, copy the whole FCB somewhere else, and continue I/O from
+// the copy (dBase II moves the default FCB at 0x005C into its own
+// file table), or reuse one address for several files. Amber's
+// address-keyed map breaks both patterns, so every I/O handler goes
+// through resolveOpenFile, which falls back to re-deriving the open
+// state from the FCB contents — an implicit open — whenever the map
+// misses or the FCB at that address no longer names the file we
+// registered there.
+
+// resolveOpenFile returns open-file state for the FCB at fcbAddr,
+// implicitly (re)opening from the FCB contents on a miss/mismatch.
+// Returns nil when the FCB names no resolvable file.
+func (b *BDOS) resolveOpenFile(fcbAddr uint16, fcb FCB) *openFile {
+	drv := fcb.DriveIndex(b.drive)
+	if drv < 0 || drv >= len(b.drives) {
+		return nil // garbage FCB drive byte
+	}
+	if of := b.openFiles[fcbAddr]; of != nil &&
+		of.name == fcb.Name && of.ext == fcb.Ext && of.driveIdx == drv {
+		return of
+	}
+	d := b.drives[drv]
+	if d == nil {
+		return nil
+	}
+
+	if hfs, ok := d.Image.(*disk.HostFSImage); ok {
+		path := disk.FindHostFile(hfs.Path(), b.user, fcb.Filename(), fcb.Extension())
+		if path == "" {
+			return nil
+		}
+		flag := os.O_RDWR
+		if d.ReadOnly {
+			flag = os.O_RDONLY
+		}
+		f, err := os.OpenFile(path, flag, 0666)
+		if err != nil {
+			return nil
+		}
+		if old := b.openFiles[fcbAddr]; old != nil && old.hostFile != nil {
+			old.hostFile.Close() // address reused for a different file
+		}
+		of := &openFile{
+			driveIdx: drv,
+			user:     b.user,
+			hostPath: path,
+			hostFile: f,
+			readOnly: d.ReadOnly,
+		}
+		copy(of.name[:], fcb.Name[:])
+		copy(of.ext[:], fcb.Ext[:])
+		b.openFiles[fcbAddr] = of
+		return of
+	}
+
+	entries, indices, err := d.FS.FindEntries(b.user, fcb.Name, fcb.Ext)
+	if err != nil || len(entries) == 0 {
+		return nil
+	}
+	of := &openFile{
+		driveIdx:   drv,
+		user:       b.user,
+		dirEntries: entries,
+		dirIndices: indices,
+		readOnly:   d.ReadOnly,
+	}
+	copy(of.name[:], fcb.Name[:])
+	copy(of.ext[:], fcb.Ext[:])
+	b.openFiles[fcbAddr] = of
+	return of
+}
+
 type searchCtx struct {
 	driveIdx int
 	user     int
 	pattern  FCB
 	allDir   []disk.DirEntry
-	pos      int  // next index to check in allDir
-	dmaSlot  byte // which 32-byte slot in DMA was last used (0–3)
+	pos      int // next index to check in allDir
 }
 
 // fn15: Open File — find file matching FCB at DE, fill FCB with directory data.
@@ -119,12 +193,15 @@ func (b *BDOS) fnOpenFile() {
 }
 
 // fn16: Close File — flush and close. Real CP/M 2.2 returns 0xFF when
-// the FCB doesn't correspond to an open file (§5.2 "directory code"
-// convention); programs use that to detect a bad close.
+// the FCB doesn't correspond to a file (§5.2 "directory code"
+// convention); programs use that to detect a bad close. A valid FCB
+// copied from an open done at another address still closes cleanly
+// (resolveOpenFile re-derives the state from the FCB contents).
 func (b *BDOS) fnCloseFile() {
 	fcbAddr := b.de()
-	of, ok := b.openFiles[fcbAddr]
-	if !ok {
+	fcb := ReadFCB(b.mem, fcbAddr)
+	of := b.resolveOpenFile(fcbAddr, fcb)
+	if of == nil {
 		b.setReturnByte(0xFF)
 		return
 	}
@@ -252,7 +329,7 @@ func (b *BDOS) fnReadSequential() {
 	fcbAddr := b.de()
 	fcb := ReadFCB(b.mem, fcbAddr)
 
-	of := b.openFiles[fcbAddr]
+	of := b.resolveOpenFile(fcbAddr, fcb)
 	if of == nil {
 		b.setReturnByte(0x09) // no open file
 		return
@@ -296,7 +373,7 @@ func (b *BDOS) fnWriteSequential() {
 	fcbAddr := b.de()
 	fcb := ReadFCB(b.mem, fcbAddr)
 
-	of := b.openFiles[fcbAddr]
+	of := b.resolveOpenFile(fcbAddr, fcb)
 	if of == nil || of.readOnly || b.driveIsReadOnly(of.driveIdx) {
 		b.setReturnByte(0xFF)
 		return
@@ -489,7 +566,7 @@ func (b *BDOS) fnReadRandom() {
 	fcbAddr := b.de()
 	fcb := ReadFCB(b.mem, fcbAddr)
 
-	of := b.openFiles[fcbAddr]
+	of := b.resolveOpenFile(fcbAddr, fcb)
 	if of == nil {
 		// "Seek to unwritten extent" — canonical CP/M 2.2 code per §5.2
 		// for trying to read from a not-yet-activated FCB.
@@ -528,7 +605,7 @@ func (b *BDOS) fnWriteRandom() {
 	fcbAddr := b.de()
 	fcb := ReadFCB(b.mem, fcbAddr)
 
-	of := b.openFiles[fcbAddr]
+	of := b.resolveOpenFile(fcbAddr, fcb)
 	if of == nil || of.readOnly || b.driveIsReadOnly(of.driveIdx) {
 		b.setReturnByte(0xFF)
 		return

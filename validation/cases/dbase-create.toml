@@ -1,0 +1,19 @@
+# L.1: dBase II create/append round-trip against a writable image —
+# CREATE defines a one-field structure (writes C:TEST.DBF), APPEND adds
+# a record, LIST reads it back from disk. Exercises fn 22 make-file,
+# sequential/random writes, and close/flush on the image write path
+# from a real period application (the dbase-ii case stops at the date
+# prompt and never touches disk).
+name        = "dbase-create"
+config      = "configs/dbase-create.toml"
+input       = "B:\nDBASE\n06/12/26\nCREATE C:TEST\nNAME,C,10\n\nN\nUSE C:TEST\nAPPEND\nFRED\n\nLIST\nQUIT\nBYE\n"
+timeout_sec = 20
+strip_ansi  = true
+contains    = ["INPUT DATA NOW?", "00001  FRED"]
+
+[[scratch_img]]
+path        = "tmp/scratch-dbase.img"
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024

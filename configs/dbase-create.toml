@@ -1,0 +1,23 @@
+machine = "osborne-1a"
+
+[drives.a]
+type     = "td0"
+path     = "disks/OS1SYSD.TD0"
+readonly = true
+
+[drives.b]
+type     = "imd"
+path     = "disks/OS1DBASE.IMD"
+readonly = true
+
+# Scratch .DBF target created by the validation harness.
+[drives.c]
+type          = "img"
+path          = "tmp/scratch-dbase.img"
+readonly      = false
+system_tracks = 3
+[drives.c.geometry]
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024

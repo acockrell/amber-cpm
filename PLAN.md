@@ -631,9 +631,20 @@ KB's full keyboard round-trip also still wants an interactive pass.
 
 ## Phase L — Validation expansion + audit close-out (P2)
 
-- [ ] **L.1** Red-first cases for each remaining failing title with an
-  available image (WordStar INSTALL, dBase create/append, Turbo Pascal
-  compile-to-disk, DDT breakpoint session).
+- [~] **L.1** Red-first cases for remaining titles. Done June 2026:
+  - `ddt-breakpoint` — A100 assemble / G100,103 / X register check
+    (green first try; pins RST 7 patch/restore + flags at break).
+  - `dbase-create` — CREATE → APPEND → LIST on a writable scratch
+    image. **Red case found a P0-class BDOS fidelity bug**: amber
+    keyed open-file state by FCB *address*, but real 2.2 keeps no
+    out-of-FCB state — dBase II copies the default FCB into its file
+    table and writes through the copy; fn 34 returned 0xFF and dBase
+    aborted after CREATE. Fixed with `bdos/file.go resolveOpenFile`
+    (implicit re-open from FCB contents on miss/mismatch), pinned by
+    `TestCopiedFCBIsValidHandle`. Audit doc §2/§6 updated.
+  - Parked (no image): Turbo Pascal compile-to-disk, and **WordStar
+    INSTALL** — disks/td0/os1wrdst.td0 carries no INSTALL.COM (it's a
+    pre-installed build: WS.COM + overlays + AUTOST only).
 - [ ] **L.2** Promote `contains` cases to golden snapshots once stable.
 - [ ] **L.3** Close out every audit-doc row with PASS / DEVIATION /
   WONTFIX.

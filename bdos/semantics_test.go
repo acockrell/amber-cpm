@@ -1,10 +1,13 @@
 package bdos
 
 import (
+	"bytes"
+	"os"
 	"testing"
 
-	"github.com/acockrell/amber-z80"
+	"github.com/acockrell/amber-cpm/disk"
 	"github.com/acockrell/amber-cpm/memory"
+	"github.com/acockrell/amber-z80"
 )
 
 // Phase A.2b — pin semantics audited against
@@ -134,5 +137,102 @@ func TestFn12VersionByte(t *testing.T) {
 		if cpu.HL()>>8 != 0 {
 			t.Errorf("%s fn 12: H=%#02x, want 0 (CP/M, not MP/M)", c.ver, cpu.HL()>>8)
 		}
+	}
+}
+
+// The FCB is the handle: real CP/M 2.2 keeps no out-of-FCB state, so a
+// program may open/make a file at one address, copy the whole FCB
+// elsewhere, and continue I/O from the copy. dBase II moves the default
+// FCB at 0x005C into its own file table and then issues fn 33/34 from
+// there — amber's address-keyed openFiles map returned 0xFF and dBase
+// aborted to the CCP after CREATE. resolveOpenFile re-derives the open
+// state from FCB contents on a miss.
+func TestCopiedFCBIsValidHandle(t *testing.T) {
+	mem := memory.New()
+	cpu := z80.New(mem)
+	b := New("2.2", cpu, mem, nil)
+
+	// Blank formatted image (0xE5 fill), Osborne-ish geometry, drive C.
+	f, err := os.CreateTemp("", "fcbcopy-*.img")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := f.Name()
+	defer os.Remove(path)
+	geom := disk.Geometry{Tracks: 40, Heads: 1, Sectors: 5, SectorSize: 1024}
+	if _, err := f.Write(bytes.Repeat([]byte{0xE5}, geom.TotalBytes())); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	img, err := disk.OpenIMG(path, false, geom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer img.Close()
+	b.Mount(2, disk.NewDrive(img, 3))
+
+	const fcbOrig, fcbCopy = uint16(0x005C), uint16(0x9000)
+
+	// fn 22 Make File at the default FCB.
+	fcb := FCB{Drive: 3} // C:
+	copy(fcb.Name[:], "TEST    ")
+	copy(fcb.Ext[:], "DBF")
+	WriteFCB(mem, fcbOrig, fcb)
+	cpu.C = 22
+	cpu.SetDE(fcbOrig)
+	b.Dispatch()
+	if cpu.A != 0 {
+		t.Fatalf("fn 22 make: A=%#02x, want 0", cpu.A)
+	}
+
+	// Copy the opened FCB to a different address (dBase II pattern).
+	copy(mem.Slice(fcbCopy, FCBSize), mem.Slice(fcbOrig, FCBSize))
+
+	// fn 34 Write Random record 0 from the copy.
+	for i := uint16(0); i < 128; i++ {
+		mem.Write(0x0080+i, byte('A'))
+	}
+	cfcb := ReadFCB(mem, fcbCopy)
+	cfcb.SetRandomRecord(0)
+	WriteFCB(mem, fcbCopy, cfcb)
+	cpu.C = 34
+	cpu.SetDE(fcbCopy)
+	b.Dispatch()
+	if cpu.A != 0 {
+		t.Fatalf("fn 34 via copied FCB: A=%#02x, want 0", cpu.A)
+	}
+
+	// fn 33 Read Random back through the copy into a clean DMA.
+	for i := uint16(0); i < 128; i++ {
+		mem.Write(0x0080+i, 0)
+	}
+	cpu.C = 33
+	cpu.SetDE(fcbCopy)
+	b.Dispatch()
+	if cpu.A != 0 {
+		t.Fatalf("fn 33 via copied FCB: A=%#02x, want 0", cpu.A)
+	}
+	if got := mem.Read(0x0080); got != 'A' {
+		t.Fatalf("read-back byte = %#02x, want 'A'", got)
+	}
+
+	// fn 16 Close through the copy must succeed (flushes metadata).
+	cpu.C = 16
+	cpu.SetDE(fcbCopy)
+	b.Dispatch()
+	if cpu.A != 0 {
+		t.Fatalf("fn 16 via copied FCB: A=%#02x, want 0", cpu.A)
+	}
+
+	// A garbage FCB that names no file must still fail cleanly.
+	gfcb := FCB{Drive: 3}
+	copy(gfcb.Name[:], "NOSUCH  ")
+	copy(gfcb.Ext[:], "FIL")
+	WriteFCB(mem, 0x9100, gfcb)
+	cpu.C = 34
+	cpu.SetDE(0x9100)
+	b.Dispatch()
+	if cpu.A != 0xFF {
+		t.Fatalf("fn 34 on unresolvable FCB: A=%#02x, want 0xFF", cpu.A)
 	}
 }
