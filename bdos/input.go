@@ -108,17 +108,45 @@ func (r *InputRouter) route(b byte) {
 		case r.menuCh <- struct{}{}:
 		default:
 		}
-	case 0x1B: // ESC — peek for Alt+M within 50ms
+	case 0x1B: // ESC — peek for Alt+M or an arrow-key CSI within 50ms
 		timer := time.NewTimer(50 * time.Millisecond)
 		select {
 		case next := <-r.rawCh:
 			timer.Stop()
-			if next == 'M' || next == 'm' {
+			switch {
+			case next == 'M' || next == 'm':
 				select {
 				case r.menuCh <- struct{}{}:
 				default:
 				}
-			} else {
+			case next == '[':
+				// Host arrow keys arrive as ESC [ A/B/C/D. A real
+				// Osborne's arrow keys deliver TeleVideo cursor codes
+				// through CONIN (verified against the os1dias KB.COM
+				// keyboard test): up=^K, down=^J, right=^L, left=^H.
+				timer2 := time.NewTimer(50 * time.Millisecond)
+				select {
+				case fin := <-r.rawCh:
+					timer2.Stop()
+					switch fin {
+					case 'A':
+						r.ch <- 0x0B // up
+					case 'B':
+						r.ch <- 0x0A // down
+					case 'C':
+						r.ch <- 0x0C // right
+					case 'D':
+						r.ch <- 0x08 // left
+					default:
+						r.ch <- 0x1B
+						r.ch <- '['
+						r.ch <- fin
+					}
+				case <-timer2.C:
+					r.ch <- 0x1B
+					r.ch <- '['
+				}
+			default:
 				r.ch <- 0x1B
 				r.ch <- next
 			}

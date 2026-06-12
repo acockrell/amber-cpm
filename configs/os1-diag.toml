@@ -1,4 +1,4 @@
-machine = "osborne-1"
+machine = "osborne-1a"
 
 # Osborne 1 diagnostics disk (official OCC test suite): DIAG, KB, VIDEO,
 # SPEED, FILETEST, … on Osborne 1 SSSD skewed media.
