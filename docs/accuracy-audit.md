@@ -17,7 +17,7 @@ cite a Tech Manual page or ROM offset before any address enters Go code.
 | 0x0000-02 | `JP BIOS+3` (WBOOT) | same | same | everything; BIOS-base discovery via (0x0001) | PASS |
 | 0x0003 | IOBYTE, init by cold boot | zeroed memory, never reset | same; warm boot deliberately preserves it | STAT VAL:, redirection-aware apps | PASS (default 0x00 unverified vs real Osborne BIOS — confirm from os1-144.rom, Phase I.1) |
 | 0x0004 | drive/user byte | same | same | CCP, programs probing default drive | PASS |
-| 0x0005-07 | `JP BDOS` — word at 0x0006 = BDOS entry = TPA top | `OUT (0),A; RET` — (0x0006) read as **0xC900** garbage | `JP 0xD206`; trap relocated to 0xD206 (`bios.AddrBDOSEntry`) | DDT (self-relocation), WordStar overlays, anything sizing TPA | **FIXED** (Phase G) — `bios/traps_test.go`, `validation/cases/ddt.toml` |
+| 0x0005-07 | `JP BDOS` — word at 0x0006 = BDOS entry = TPA top | `OUT (0),A; RET` — (0x0006) read as **0xC900** garbage | `JP 0xD306` (real 1.4 BDOS entry); trap relocated behind it (`bios.AddrBDOSEntry`) | DDT (self-relocation), WordStar overlays, anything sizing TPA | **FIXED** (Phase G) — `bios/traps_test.go`, `validation/cases/ddt.toml` |
 | 0x0008-0x38 | RST vectors, free | free RAM | same; `hw.IRQTick` delivers the 60 Hz frame interrupt when a handler is visible (IM 2 selected or code at 0x0038) | ISR-installing programs | **DONE** (Phase J) — deviation: amber-z80 IM 2 vector byte is 0xFF, real machine supplies 0xF8 |
 | 0x005C / 0x006C | default FCB1/FCB2, **16 bytes each** | CCP zeroed **36 bytes** per FCB → FCB2 init wiped 0x0078-0x008F incl. the tail length byte at 0x0080 | 16-byte init + explicit 0x7C-0x7F (FCB1 CR/R0-R2) clear | PIP and every program parsing the command tail — they saw an empty tail and dropped into interactive mode | **FIXED** (found during G/H) — `validation/cases/pip-image-copy.toml` |
 | 0x0080 | command tail; default DMA, reset to 0x0080 on every program load / warm boot | DMA never reset between programs — fn 26 setting leaked from PIP into SUBMIT | `BDOS.ResetDMA()` on every CCP program load | SUBMIT (never calls fn 26), any default-DMA program run after a fn-26 caller | **FIXED** — `validation/cases/submit-image.toml` |
@@ -25,7 +25,7 @@ cite a Tech Manual page or ROM offset before any address enters Go code.
 Also fixed in the same area: `ccp.runCOM` used to re-run `bios.Init`
 with the CCP's console-only handler set, silently replacing main's
 full disk-handler dispatch after the first program launch; and
-`main.go -run` cleared the TPA *after* `bios.Init`, wiping the 0xE000
+`main.go -run` cleared the TPA *after* `bios.Init`, wiping the BIOS
 jump table. Both now use `bios.ReinstallTables` (memory-only restore).
 
 ## 2. BDOS functions (CP/M 2.2 set)
@@ -41,7 +41,7 @@ eight discrepancies fixed there). New findings from Phase G/H:
 | 20/33 Read Sequential/Random | EOF = error 1 at RC bound | image backend read stale bytes from partially-filled blocks past EOF | **FIXED** — reads bounded by `fileSizeRecords` (extent RC), like real BDOS |
 | 22 Make File | creates dir entry | returned 0xFF on every image drive ("not yet supported") | **FIXED** — `FS.CreateFile`; `bdos/file_image_test.go` |
 | 23 Rename | fail if target exists | didn't check (both backends) | **FIXED** (Phase K) |
-| 27 Get Allocation Vector | HL → ALV bitmap | returned HL=0 — STAT free-space read garbage | **FIXED** (Phase K) — `FS.AllocationVector` staged at `bios.AddrALV` (0xE050); hostfs synthesizes from used records. fn 46 (CP/M 3) now derives free space from the same vector. `stat` case green, pins 93k on OS1SYSD |
+| 27 Get Allocation Vector | HL → ALV bitmap | returned HL=0 — STAT free-space read garbage | **FIXED** (Phase K) — `FS.AllocationVector` staged at `bios.AddrALV` (0xE1D0); hostfs synthesizes from used records. fn 46 (CP/M 3) now derives free space from the same vector. `stat` case green, pins 93k on OS1SYSD |
 | 6 (E=0xFF) Direct Console I/O | non-blocking poll-read: returns 0 immediately when no key | pipe mode blocked in `os.Stdin.Read` while the pipe was empty-but-open — programs polling for input (Ladder's input loop) parked inside the BDOS trap | **FIXED** — pipe stdin flows through a reader goroutine; polls select non-blockingly. Found live with `-debug-socket` (PC stuck at 0xD208, BC=0006 DE=00FF) |
 | any fn — return flags | DRI BDOS exits through arithmetic leaving deterministic flags; software tests them: DIAG.COM's string printer continues its loop on `JP Z` after fn 2 | amber's OUT-trap return passed the CALLER's stale flags through — DIAG printed one char of its screen pattern and stopped (blank screen) | **FIXED** — Dispatch returns flags as if `OR A` (Z from A=0, S from bit 7, parity, carry clear). Found live-disassembling DIAG's printer at 0x3AB6 via the debug socket |
 | out-of-range fn number | DRI 2.2 BDOS bounds-checks C and returns **A=0, L=0, HL=0** | amber returned the CP/M 3-style 0xFF/0xFFFF sentinel in 2.2 mode | **FIXED** — personality-specific sentinel (2.2 → zeros, 3.0 keeps 0xFF per spec). Found live: LADCONF probes fn 247 (DE=0x5A5A) by planting `LD BC,05F7` directly in front of the BDOS entry it reads from (0x0006); on 0xFF it executed its terminal-name table as code (RET landed at 0x5A5A — data). With the genuine zero it paints its real config UI |

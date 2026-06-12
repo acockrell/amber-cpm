@@ -628,6 +628,33 @@ pins 93k free on OS1SYSD via the real allocation vector.
 
 ---
 
+## Diagnostics-driven hardening (June 2026, post-Phase J)
+
+The official Osborne diagnostics disk (`disks/os1dias.imd`, mount via
+`configs/os1-diag.toml`) became the standing fidelity exerciser. Four
+real bugs found and fixed by running it (KB, VIDEO, DIAG):
+
+- BIOS jump table entries are read as *pointers* by period software —
+  the table now holds real `JP <stub>` entries (commit cb1d67b).
+- Arrow keys: a real Osborne delivers TeleVideo cursor codes via CONIN
+  (up=^K down=^J right=^L left=^H — verified against KB.COM). The
+  input router translates host ESC [ A/B/C/D (c2c4e89).
+- TeleVideo console set completed: 0x7F renders as the Osborne's
+  halftone block, ^K/^L/0x1E moves, ESC S consumed, ESC Q/W/E/R/T/L/M
+  translated (15b1faf).
+- **BDOS return flags**: real DRI BDOS exits with deterministic flags;
+  amber passed the caller's stale flags through. DIAG's RLE string
+  printer branches `JP Z` on fn 2's flags — blank screen-pattern was
+  the symptom. Dispatch now returns flags as if `OR A` (4293e3a).
+
+Unexplored on that disk (next session candidates): DIAG memory tests
+(refresh/galpat/v-bar/diagonal), ROM test (L), DRIVE EXER (P — would
+stress the FDC stubs + skew), display sector (M), SPEED.COM,
+FILETEST.COM. Run interactively with -debug-socket and watch counters;
+KB's full keyboard round-trip also still wants an interactive pass.
+
+---
+
 ## Phase L — Validation expansion + audit close-out (P2)
 
 - [ ] **L.1** Red-first cases for each remaining failing title with an
