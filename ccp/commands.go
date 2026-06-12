@@ -23,13 +23,26 @@ func (c *CCP) cmdDIR(args string) {
 		return
 	}
 
+	// Real CP/M 2.2 prints 4 entries per line (16 columns each, 62
+	// wide) — wider than narrow displays like the Osborne 1's 52
+	// columns, where the real machine relied on its 128-column logical
+	// screen with hardware horizontal scrolling. amber's viewport has
+	// no horizontal scroll, so fit the line to the display instead of
+	// wrapping mid-name.
+	perLine := 4
+	if c.columns > 0 {
+		for perLine > 1 && perLine*16-2 > c.columns {
+			perLine--
+		}
+	}
+
 	fmt.Fprintf(bdos.Console(), "\r\n")
 	col := 0
 	for _, f := range files {
 		name := fmt.Sprintf("%-8s %-3s", f.Name, f.Ext)
 		fmt.Fprintf(bdos.Console(), "%-14s", name)
 		col++
-		if col == 4 {
+		if col == perLine {
 			fmt.Fprint(bdos.Console(), "\r\n")
 			col = 0
 		} else {

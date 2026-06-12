@@ -173,6 +173,7 @@ func main() {
 	if profile, ok := config.GetMachine(cfg.Machine); ok {
 		shell.SetCPUClock(profile.CPUSpeedMHz)
 	}
+	shell.SetColumns(cfg.Display.Columns)
 	b.SetWarmBoot(shell.WarmBoot)
 	if dbg != nil {
 		shell.SetDebug(dbg)

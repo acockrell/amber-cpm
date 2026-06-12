@@ -38,8 +38,13 @@ type CCP struct {
 	cpuHz        float64 // throttle target in Hz (0 = no throttle)
 	dbg          *debug.Controller // optional -debug-socket gate
 	irq          *hw.IRQTick       // optional periodic interrupt (Osborne 60 Hz)
+	columns      int               // display width for built-in command layout
 	quit         bool
 }
+
+// SetColumns tells the CCP the display width so built-ins (DIR) fit
+// narrow screens like the Osborne 1's 52 columns.
+func (c *CCP) SetColumns(n int) { c.columns = n }
 
 // SetIRQ attaches the periodic-interrupt ticker (nil disables).
 func (c *CCP) SetIRQ(t *hw.IRQTick) { c.irq = t }
