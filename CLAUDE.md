@@ -53,19 +53,24 @@ main.go
   │                    pcsample, watch) — the fidelity-debugging workhorse
   └── ui/         TUI: menu bar, CP/M viewport, separator, status bar,
                        operator console, file picker, splash (menubar.go,
-                       screen.go, statusbar.go, operator.go, splash.go)
+                       screen.go, viewport.go, operator.go, splash.go)
 ```
 
 ### Screen layout
 
+Two-zone layout (status bar/separator dropped in c41a8e2):
+
 ```
 row 1        — menu bar  (always visible; Ctrl+\ or Alt+M to activate)
-rows 2..H-2  — CP/M scroll region
-row H-1      — separator line
-row H        — status bar (drive slots + hints)
+row 2        — spacer
+rows 3..3+R  — CP/M viewport: a cols×rows cell buffer (ui/viewport.go)
+               pinned at a fixed origin, horizontally centred. All BDOS
+               console output funnels through it (bdos.SetConsoleSink);
+               OsborneVideo direct-video output is routed into the same
+               buffer. Flushed at 30 Hz with dirty-row run coalescing.
 ```
 
-No external TUI library — CP/M programs write raw ANSI/VT100 escape sequences directly to stdout, which is incompatible with cell-buffer TUI libraries. All chrome is drawn with direct escape sequences.
+No external TUI library — CP/M programs write raw ANSI/VT100 escape sequences which the viewport's CSI parser interprets into cells; chrome is drawn with direct escape sequences.
 
 ### Execution loop
 

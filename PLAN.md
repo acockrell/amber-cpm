@@ -303,80 +303,54 @@ flat-memory code path and remain bit-identical.
 
 ## Phase F — CP/M viewport (cell-buffer renderer)
 
-**Problem.** amber's chrome (menu row 1, separator row H-1, status row H)
-leaves only `H-3` rows for CP/M scroll. Period titles assuming a 24-row
-display (Ladder, CatChum, etc.) write absolute cursor moves that bypass
-the DEC scroll region and collide with the status bar. Host terminal
-larger than profile geometry also leaves CP/M output sprawling across
-the full window instead of staying in an Osborne-sized box.
+Landed June 2026 (commits 7cc86e8 + 2e08ecf; close-out pass added
+SIGWINCH re-centre, sink Reset, and test hardening). The status bar /
+separator referenced by the original problem statement were dropped in
+c41a8e2 — the layout is now two-zone: menu bar row 1, viewport box from
+row 3, horizontally centred.
 
-**Fix.** Interpose a `cols×rows` cell buffer between BDOS console output
-and stdout. Render the buffer at a fixed origin (row 2, horizontally
-centred) inside the host terminal. Works for every personality because
-all CP/M 2.2 and 3.0 console output funnels through
-`bdos/console.go consoleWrite`, and ADM-3A → ANSI translation already
-runs upstream of the funnel.
+**Problem (as landed).** Period titles assuming a 24-row display
+(Ladder, CatChum) write absolute cursor moves that collide with amber's
+menu-bar chrome and sprawl across oversized host terminals. Fix:
+interpose a `cols×rows` cell buffer between BDOS console output and
+stdout; render at a fixed origin. Works for every personality because
+all console output funnels through `bdos/console.go consoleWrite`, with
+ADM-3A → ANSI translation upstream of the funnel.
 
-### F.1 — `ui/viewport.go` cell buffer
-- `Viewport` struct: `Cols, Rows int`; `cells [][]cell` where
-  `cell = {r rune, sgr string}`; `cursor (row, col int)`; current SGR
-  state; `shadow` (last-rendered snapshot) + `dirty []bool` (per row)
-  for Flush coalescing. Mutex for concurrent CONOUT + OsborneVideo.
-- `OriginRow, OriginCol int` computed from host terminal size on init
-  and SIGWINCH (row 2, `(termWidth-Cols)/2`).
-- `Clear()`, `Resize(termW, termH int)`, `SetCell(row, col, r, sgr)`.
+- [x] **F.1** `ui/viewport.go` cell buffer — cells + shadow + per-cell
+  AND per-row dirty (per-cell added by 2e08ecf so typed spaces always
+  emit), cursor, SGR state, mutex. No `Resize` method: CP/M geometry is
+  profile-fixed; only the origin moves (`SetOrigin` forces full repaint).
+- [x] **F.2** ANSI parser — CUP `H`/`f`, CUU/CUD/CUF/CUB, ED 0/1/2,
+  EL 0/1/2, SGR, CR/LF/BS/TAB/BEL, auto-wrap, scroll-on-LF. Plus UTF-8
+  decode (Osborne block glyphs arrive as multi-byte runes). DECSTBM `r`
+  deliberately ignored — the buffer is the region.
+- [x] **F.3** `Viewport.Write` implements io.Writer, feeds parser.
+- [x] **F.4** `Viewport.Flush` — SGR-aware run coalescing per dirty row,
+  parks host cursor at viewport cursor, idempotent when clean.
+- [x] **F.5** `bdos.SetConsoleSink` / `Console()` funnel; all
+  `outWrite*` go through the sink. `ResetConsoleOutput` also resets the
+  sink's parser via an `interface{ Reset() }` assert — a program dying
+  mid-CSI no longer poisons the next program's output.
+- [x] **F.6** main.go wiring — viewport built when screen active, origin
+  (3, centred) via `recentreViewport`, 30 Hz flush ticker shared with
+  OsborneVideo, final flush in cleanup, SIGWINCH → re-centre + repaint.
+- [x] **F.7** OsborneVideo sharing — **deviates from the planned
+  option (a)**: `video.Out` is routed *into* the viewport, so direct-video
+  ANSI is re-parsed into the same cell grid (option (b) via the ANSI
+  channel). Validated green (catchum, ladder, video-hello); theoretical
+  cursor-interleave hazard for titles mixing CONOUT + direct video —
+  revisit only if such a title misbehaves.
+- [x] **F.8** Tests — 12 in `ui/viewport_test.go`: parser, wrap, scroll,
+  erase, SGR runs, UTF-8, origin flush, dirty-row minimality,
+  SetOrigin-repaints.
+- [x] **F.9** Validation — full suite green with the viewport in every
+  interactive case's console path (15 pass / 0 fail / 1 skip).
 
-### F.2 — ANSI parser (CSI state machine)
-- Singletons: CR, LF, BS, BEL, TAB, plus amber's pre-translated
-  `\x1b[2J` / `\x1b[H` (clear / home) already emitted by consoleWrite's
-  ADM-3A layer.
-- CSI: `CUP [r;cH` / `[r;cf`, `CUU [nA`, `CUD [nB`, `CUF [nC`,
-  `CUB [nD`, ED `[nJ` (0/1/2), EL `[nK` (0/1/2), SGR `[…m` (store raw
-  param string on each written cell).
-- Auto-wrap at `Cols`; scroll-on-LF at `Rows-1` (shift cells up, dirty
-  all rows).
-
-### F.3 — `Viewport.Write(p []byte) (int, error)`
-- Implements `io.Writer`. Feeds parser; mutates cells + cursor under
-  mutex. Returns `len(p), nil`.
-
-### F.4 — `Viewport.Flush()`
-- For each dirty row: emit `\x1b[<OriginRow+row>;<OriginCol+1>H`,
-  walk cells, coalesce runs sharing the same SGR string (emit once
-  per change), write runes. Clear `dirty[row]`, copy to shadow.
-- Position host cursor at `OriginRow+cursor.row, OriginCol+cursor.col`
-  after flush.
-
-### F.5 — Wire `bdos/console.go`
-- Add `bdos.SetConsoleSink(w io.Writer)` (or pass via BDOS struct).
-- `emitChar` / `consoleWrite` write to the sink when set, else stdout.
-- `ResetConsoleOutput` clears sink-relevant state but not the sink.
-
-### F.6 — Wire `main.go`
-- After Screen init, build `viewport := ui.NewViewport(profile.Columns,
-  profile.Rows)`, set origin from `screen.Width/Height`, call
-  `bdos.SetConsoleSink(viewport)`.
-- Flush loop: tick (~30 Hz) or piggy-back on existing video Flush
-  cadence in cleanup/main loop. Reuse the OsborneVideo flush trigger.
-- SIGWINCH: `viewport.Resize(...)` + full repaint (dirty all rows).
-- Cleanup: final Flush + cursor restore.
-
-### F.7 — `OsborneVideo` sharing
-- Osborne direct-video pokes already render their own buffer; either
-  (a) keep separate and call its Flush alongside viewport's, or
-  (b) back OsborneVideo by the same viewport cells. Start with (a) —
-  simpler, no interleave hazards — and only merge if profile combines
-  CONOUT + video-RAM into one frame.
-
-### F.8 — Tests
-- ANSI parser table-driven: input bytes → expected `(cursor, cells)`.
-- Flush emits minimal CUP + run-coalesced cells against shadow.
-- Resize re-centres and dirties everything.
-
-### F.9 — Validation
-- Existing 8/9 cases stay green (osborne-dir, mbasic, wordstar-3,
-  dbase-ii, submit, video-hello, bank-switch, ladder).
-- Manual Ladder smoke: no chrome collision, no escape leakage.
+Known limitation (accepted): no vertical-fit guard — a host terminal
+shorter than `rows+2` (e.g. 24-row terminal, 24-row profile) clamps the
+bottom viewport rows at the terminal's last row. Modern terminals
+default taller; revisit if it bites.
 
 ---
 

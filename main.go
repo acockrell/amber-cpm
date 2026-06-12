@@ -115,13 +115,17 @@ func main() {
 	// Installed whenever the screen is active; -run / -boot without a
 	// TTY skip it and emit raw to stdout.
 	var viewport *ui.Viewport
+	var recentreViewport func()
 	if screen.Active() {
 		viewport = ui.NewViewport(cfg.Display.Columns, cfg.Display.Rows, os.Stdout)
-		originCol := 1
-		if screen.Width > cfg.Display.Columns {
-			originCol = (screen.Width-cfg.Display.Columns)/2 + 1
+		recentreViewport = func() {
+			originCol := 1
+			if screen.Width > cfg.Display.Columns {
+				originCol = (screen.Width-cfg.Display.Columns)/2 + 1
+			}
+			viewport.SetOrigin(3, originCol) // row 1 = menu bar, row 2 = spacer
 		}
-		viewport.SetOrigin(3, originCol) // row 1 = menu bar, row 2 = spacer
+		recentreViewport()
 		bdos.SetConsoleSink(viewport)
 	}
 
@@ -208,7 +212,12 @@ func main() {
 	// Draw menu bar after splash clears the screen
 	if menuBar != nil {
 		menuBar.Render()
-		screen.OnResize(func() { menuBar.Render() })
+		screen.OnResize(func() {
+			menuBar.Render()
+			if recentreViewport != nil {
+				recentreViewport() // re-centre + full repaint on next flush tick
+			}
+		})
 	}
 
 	h := diskIO.Handlers()

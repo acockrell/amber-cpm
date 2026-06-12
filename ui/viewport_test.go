@@ -112,12 +112,40 @@ func TestViewport_FlushOnlyDirtyRows(t *testing.T) {
 	v.Flush()
 	out := buf.String()
 	// Should emit a CUP for row 2 (1-based origin row=1 → host row 2)
-	// but NOT for row 1 or row 3.
+	// but NOT for row 1 or row 3. Strip the trailing cursor-park
+	// (\x1b[0m\x1b[r;cH suffix) so only content CUPs are asserted.
 	if !strings.Contains(out, "\x1b[2;1H") {
 		t.Fatalf("expected CUP for row 2 in %q", out)
 	}
-	if strings.Contains(out, "\x1b[1;1H") || strings.Contains(out, "\x1b[3;1H") {
-		// trailing cursor-park is allowed but should match row 2
+	park := strings.LastIndex(out, "\x1b[0m")
+	if park < 0 {
+		t.Fatalf("expected trailing SGR reset + cursor park in %q", out)
+	}
+	content := out[:park]
+	if strings.Contains(content, "\x1b[1;") || strings.Contains(content, "\x1b[3;") {
+		t.Fatalf("clean rows 1/3 emitted CUP in content %q", content)
+	}
+}
+
+func TestViewport_SetOriginRepaints(t *testing.T) {
+	v, buf := newTestVP(t, 3, 2)
+	v.Write([]byte("AB"))
+	v.Flush()
+	buf.Reset()
+
+	// Moving the origin must dirty everything and repaint at the new
+	// host coordinates on the next Flush.
+	v.SetOrigin(4, 7)
+	v.Flush()
+	out := buf.String()
+	if !strings.Contains(out, "\x1b[4;7H") {
+		t.Fatalf("missing row-0 CUP at new origin in %q", out)
+	}
+	if !strings.Contains(out, "\x1b[5;7H") {
+		t.Fatalf("missing row-1 CUP at new origin in %q", out)
+	}
+	if !strings.Contains(out, "AB") {
+		t.Fatalf("content not repainted at new origin: %q", out)
 	}
 }
 

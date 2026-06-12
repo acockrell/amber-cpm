@@ -531,11 +531,18 @@ func SetScreenColumns(cols int) { outColumns = cols }
 // ResetConsoleOutput resets the output translation state machine.
 // Must be called at the start of each program run to prevent state
 // leaking from one program to the next (e.g. ESC g left on by AUTOST).
+// If the console sink has its own parser state (the ui.Viewport's CSI
+// machine), reset that too — a program exiting mid-escape-sequence
+// would otherwise leave the sink eating the next program's output as
+// sequence parameters.
 func ResetConsoleOutput() {
 	outCursorRow = 0
 	outState = 0
 	outGraphics = false
 	outCol = 0
+	if r, ok := consoleSink.(interface{ Reset() }); ok {
+		r.Reset()
+	}
 }
 
 // osborneLogicalCols is the Osborne 1's video memory logical width per row.
