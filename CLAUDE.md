@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-**Amber** — CP/M 3.0 emulator in Go targeting late-generation Z80 machines (primarily Osborne Executive, 1983). Emulates the full CP/M 3 BDOS function set including banked memory, file timestamps, and real period disk images (ImageDisk `.imd`, TeleDisk `.td0`).
+**Amber** — CP/M 2.2 / 3.0 emulator in Go targeting late-generation Z80 machines (primarily Osborne 1/1A and Osborne Executive). Emulates the full BDOS function set of both versions (personality-switched), banked memory, real period disk images (ImageDisk `.imd` with write-back, TeleDisk `.td0` read-only, raw `.img`), and the Osborne 1 hardware bus (bank-select ports, memory-mapped keyboard matrix, dim plane, 60 Hz IRQ tick). Accuracy ledger: `docs/accuracy-audit.md`; cited hardware map: `docs/osborne1-hardware.md`; roadmap + history: `PLAN.md`.
 
 The Z80 core lives in a sibling repository: [acockrell/amber-z80](https://github.com/acockrell/amber-z80) (package `z80`). It passes all 67 ZEXALL tests, including undocumented F3/F5 flag behavior, NMOS SCF/CCF quirks, and MEMPTR (WZ) tracking for `BIT n,(HL)`. `go.mod` pins a pseudo-version against the public repo; `go get github.com/acockrell/amber-z80@<sha>` bumps it. If you need to develop both repos together, re-add a `replace` directive pointing at `../amber-z80` (do not commit it).
 
@@ -42,11 +42,15 @@ Launch the emulator:
 ```
 main.go
   ├── config/     TOML config + built-in machine profiles
-  ├── memory/     64K linear RAM + CP/M 3 banked memory
-  ├── bdos/       100+ CP/M 3 system calls (api.go, file.go, console.go)
-  ├── bios/       BIOS dispatch table + disk I/O state machine
-  ├── disk/       Disk image formats + CP/M filesystem layer
+  ├── memory/     64K linear RAM + CP/M 3 banked memory + bus/debug hooks
+  ├── bdos/       100+ CP/M system calls, 2.2/3.0 personalities, input router
+  ├── bios/       trap stubs + real-JP jump table + disk I/O state machine
+  ├── disk/       Disk image formats + CP/M filesystem layer (read+write)
   ├── ccp/        CP/M shell (DIR, TYPE, RUN, BYE, warm boot)
+  ├── hw/         Osborne 1 hardware bus (banks, keyboard matrix, dim
+  │                    plane) + 60 Hz IRQ tick — docs/osborne1-hardware.md
+  ├── debug/      -debug-socket live inspection (regs, mem, pause/step,
+  │                    pcsample, watch) — the fidelity-debugging workhorse
   └── ui/         TUI: menu bar, CP/M viewport, separator, status bar,
                        operator console, file picker, splash (menubar.go,
                        screen.go, statusbar.go, operator.go, splash.go)
@@ -70,6 +74,22 @@ No external TUI library — CP/M programs write raw ANSI/VT100 escape sequences 
 3. CPU steps Z80 instructions one at a time, accessing Memory.
 4. CP/M entry point trapped via `OUT (0), A` → BIOS dispatch → BDOS function handler.
 5. BDOS file/disk calls go through `disk/` package; console I/O flows through `bdos/console.go`.
+
+### HLE fidelity invariant
+
+Anything period software can READ must look like a real CP/M 2.2
+machine — trap opcodes are never visible. The word at 0x0006 is the
+genuine 1.4 BDOS entry (0xD306); the BIOS table at 0xE100 holds real
+`JP` entries (programs read the operands as pointers); BDOS calls
+return deterministic flags (`OR A` semantics — software branches on
+them); out-of-range fns return the DRI zeros in 2.2 mode. Violations
+of this invariant have been the root cause of nearly every "program
+exits/hangs/blank-screens mysteriously" bug — see docs/accuracy-audit.md
+before adding any new trap or stub.
+
+The official Osborne diagnostics (`disks/os1dias.imd`,
+`configs/os1-diag.toml`) are the standing fidelity exerciser — run
+them interactively with `-debug-socket` after hardware-layer changes.
 
 ### Key interfaces
 
