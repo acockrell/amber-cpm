@@ -491,18 +491,32 @@ var osborneGraphics = [...]rune{
 // ADM-3A → ANSI output translation state machine.
 // Sequences handled:
 //
+//	0x0B (^K)          → ESC[A           (cursor up — TeleVideo set, TM p.65)
+//	0x0C (^L)          → ESC[C           (cursor right)
 //	0x16 (^V)          → ESC[2;1H        (Osborne 1 cursor home → CP/M viewport top)
 //	0x1A (^Z)          → ESC[2J ESC[2;1H (clear screen + home)
+//	0x1E (^^)          → ESC[1;1H        (home)
+//	0x7F               → ▒               (Osborne charset: halftone block, os1vid80.rom char 0x7F)
 //	ESC )              → ESC[2m          (half intensity / dim on)
 //	ESC (              → ESC[22m         (normal intensity)
 //	ESC 1              → ESC[4m          (underline on)
-//	ESC m              → ESC[24m         (underline off)
+//	ESC L              → ESC[4m          (underline start — TeleVideo name)
+//	ESC m / ESC M      → ESC[24m         (underline off)
 //	ESC g              → enter graphics mode (chars 0x01–0x1A → block glyphs)
 //	ESC G              → exit  graphics mode
 //	ESC = row col      → ESC[r+1;c+1H    (cursor position, 0-based raw bytes)
+//	ESC S row col      → consumed        (hardware window scroll — no viewport equivalent)
+//	ESC Q / W          → ESC[@ / ESC[P   (insert / delete character)
+//	ESC E / R          → ESC[L / ESC[M   (insert / delete line)
+//	ESC T              → ESC[K           (clear to end of line)
+//	ESC # / ESC "      → consumed        (keyboard lock / unlock)
+//
+// Deliberately NOT translated: ESC [ (TeleVideo "home") — VT/ANSI-build
+// period software (the Ladder VT180 build) emits real CSI sequences on
+// the osborne profiles and relies on passthrough.
 var (
 	outCursorRow byte
-	outState     int  // 0=normal 1=ESC 2=ESC= row pending 3=ESC= col pending
+	outState     int  // 0=normal 1=ESC 2=ESC= row 3=ESC= col 4=ESC S row 5=ESC S col
 	outGraphics  bool // true while between ESC g … ESC G
 	outCol       int  // virtual cursor column (0-based) for auto-wrap
 	outColumns   int  // configured screen width (0 = no wrap)
@@ -564,9 +578,9 @@ func consoleWrite(s string) {
 					outWrite("\x1b[2m") // half intensity on
 				case '(':
 					outWrite("\x1b[22m") // normal intensity
-				case '1':
+				case '1', 'L':
 					outWrite("\x1b[4m") // underline on
-				case 'm':
+				case 'm', 'M':
 					outWrite("\x1b[24m") // underline off
 				case 'g':
 					outGraphics = true
@@ -574,6 +588,20 @@ func consoleWrite(s string) {
 					outGraphics = false
 				case '=':
 					outState = 2 // cursor address: next byte is row
+				case 'S':
+					outState = 4 // screen (window) position: consume row+col
+				case 'Q':
+					outWrite("\x1b[@") // insert character
+				case 'W':
+					outWrite("\x1b[P") // delete character
+				case 'E':
+					outWrite("\x1b[L") // insert line
+				case 'R':
+					outWrite("\x1b[M") // delete line
+				case 'T':
+					outWrite("\x1b[K") // clear to end of line
+				case '#', '"':
+					// keyboard lock / unlock — no host equivalent
 				default:
 					outWritef("\x1b%c", ch)
 				}
@@ -587,6 +615,10 @@ func consoleWrite(s string) {
 				// program-intended absolute moves.
 				outWritef("\x1b[%d;%dH", int(outCursorRow)+1, int(ch)+1)
 				outCol = int(ch)
+			case 4: // ESC S row — consumed (hardware window scroll)
+				outState = 5
+			case 5: // ESC S col — consumed
+				outState = 0
 			default: // normal output
 				if ch == 0x1b {
 					outState = 1
@@ -595,9 +627,19 @@ func consoleWrite(s string) {
 				} else if ch == 0x1a { // ^Z = ADM-3A clear screen + home
 					outWrite("\x1b[2J\x1b[1;1H")
 					outCol = 0
-				} else if ch == 0x16 { // ^V = Osborne 1 cursor home
+				} else if ch == 0x16 || ch == 0x1e { // ^V / ^^ = cursor home
 					outWrite("\x1b[1;1H")
 					outCol = 0
+				} else if ch == 0x0b { // ^K = cursor up (TeleVideo)
+					outWrite("\x1b[A")
+				} else if ch == 0x0c { // ^L = cursor right (TeleVideo)
+					outWrite("\x1b[C")
+					outCol++
+				} else if ch == 0x7f {
+					// Osborne charset 0x7F is a halftone block
+					// (os1vid80.rom char 127), not DEL — the DIAG screen
+					// pattern is painted entirely with it.
+					emitChar("▒")
 				} else if ch == '\r' {
 					outWrite("\r")
 					outCol = 0
