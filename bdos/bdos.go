@@ -141,6 +141,26 @@ func (b *BDOS) Dispatch() {
 		b.notImplemented(fn)
 	}
 
+	// Return with flags set from A as if the BDOS had executed OR A —
+	// Z when A=0, S from bit 7, carry clear. Real DRI BDOS exits through
+	// arithmetic that leaves the flags in a deterministic state, and
+	// period software depends on it: the official Osborne DIAG.COM
+	// confidence test prints its screen-pattern strings with a loop
+	// whose continue condition is `JP Z` on the flags fn 2 returns
+	// (live-disassembled at 0x3AB6). amber's OUT-trap return used to
+	// pass the CALLER's stale flags through, killing the loop after one
+	// character.
+	a := b.cpu.A
+	f := byte(0)
+	if a == 0 {
+		f |= 0x40 // Z
+	}
+	f |= a & 0x80 // S
+	if parityEven(a) {
+		f |= 0x04 // P/V
+	}
+	b.cpu.F = f
+
 	if b.Trace {
 		fmt.Fprintf(os.Stderr, "BDOS fn%-3d %-22s  DE=%04X BC=%04X → A=%02X\n",
 			fn, b.fnName(fn), enteringDE, enteringBC, b.cpu.A)
@@ -188,3 +208,11 @@ func (b *BDOS) de() uint16 { return b.cpu.DE() }
 
 // currentDriveLetter returns 'A'+drive.
 func (b *BDOS) currentDriveLetter() byte { return 'A' + byte(b.drive) }
+
+// parityEven reports even parity of b (Z80 P/V flag semantics for OR A).
+func parityEven(v byte) bool {
+	v ^= v >> 4
+	v ^= v >> 2
+	v ^= v >> 1
+	return v&1 == 0
+}
