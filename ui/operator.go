@@ -131,11 +131,11 @@ func ShowOperator(
 					showError(screen, input, err.Error())
 				}
 			}
-		case 'k', 'K': // vi-style up
+		case 0x0B, 'k', 'K': // ^K (TeleVideo up) or vi-style
 			if selected > 0 {
 				selected--
 			}
-		case 'j', 'J': // vi-style down
+		case 0x0A, 'j', 'J': // ^J (TeleVideo down) or vi-style
 			if selected < len(slots)-1 {
 				selected++
 			}
@@ -311,13 +311,13 @@ func pickFile(screen *Screen, input <-chan byte, dir string) string {
 			return ""
 		case ch == 'q' || ch == 'Q':
 			return ""
-		case ch == '\r' || ch == '\n':
+		case ch == '\r':
 			return files[sel]
-		case ch == 'k' || ch == 'K':
+		case ch == 0x0B || ch == 'k' || ch == 'K':
 			if sel > 0 {
 				sel--
 			}
-		case ch == 'j' || ch == 'J':
+		case ch == 0x0A || ch == 'j' || ch == 'J':
 			if sel < len(files)-1 {
 				sel++
 			}

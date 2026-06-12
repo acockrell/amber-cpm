@@ -192,7 +192,7 @@ func (mb *MenuBar) Activate() {
 				}
 			}
 
-		case '\r', '\n', ' ':
+		case '\r', ' ':
 			if openDD < 0 {
 				openDD = focus
 				ddCursor = mb.firstSelectable(openDD)
@@ -204,6 +204,41 @@ func (mb *MenuBar) Activate() {
 					goto done
 				}
 			}
+
+		case 0x0B: // ^K — up (TeleVideo, from dispatcher arrow translation)
+			if openDD >= 0 {
+				ddCursor = mb.prevSelectable(openDD, ddCursor)
+				redraw()
+			}
+		case 0x0A: // ^J — down (TeleVideo)
+			if openDD >= 0 {
+				ddCursor = mb.nextSelectable(openDD, ddCursor)
+				redraw()
+			} else {
+				openDD = focus
+				ddCursor = mb.firstSelectable(openDD)
+				redraw()
+			}
+		case 0x0C: // ^L — right (TeleVideo)
+			if openDD < 0 {
+				focus = (focus + 1) % len(mb.items)
+			} else {
+				mb.clearDropdown(openDD)
+				focus = (focus + 1) % len(mb.items)
+				openDD = focus
+				ddCursor = mb.firstSelectable(openDD)
+			}
+			redraw()
+		case 0x08: // ^H — left (TeleVideo)
+			if openDD < 0 {
+				focus = (focus - 1 + len(mb.items)) % len(mb.items)
+			} else {
+				mb.clearDropdown(openDD)
+				focus = (focus - 1 + len(mb.items)) % len(mb.items)
+				openDD = focus
+				ddCursor = mb.firstSelectable(openDD)
+			}
+			redraw()
 
 		case 0x03: // Ctrl-C
 			goto done
