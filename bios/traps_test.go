@@ -3,8 +3,8 @@ package bios
 import (
 	"testing"
 
-	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	z80pkg "github.com/acockrell/amber-z80"
 )
 
 // TestZeroPageLayout pins the CP/M 2.2 zero-page contract: 0x0000 is a
@@ -25,7 +25,7 @@ func TestZeroPageLayout(t *testing.T) {
 		{0x0001, byte((AddrBIOSBase + 3) & 0xFF), "WBOOT lo"},
 		{0x0002, byte((AddrBIOSBase + 3) >> 8), "WBOOT hi"},
 		{0x0005, 0xC3, "JP at 0x0005"},
-		{0x0006, byte(AddrBDOSEntry&0xFF), "BDOS entry lo"},
+		{0x0006, byte(AddrBDOSEntry & 0xFF), "BDOS entry lo"},
 		{0x0007, byte(AddrBDOSEntry >> 8), "BDOS entry hi"},
 		{AddrBDOSEntry, 0xD3, "OUT at BDOS entry"},
 		{AddrBDOSEntry + 1, PortBDOS, "BDOS port operand"},
@@ -65,7 +65,7 @@ func TestCall5AndDirectBDOSEntry(t *testing.T) {
 	// directly — the test above already pins that (0x0006) == AddrBDOSEntry.
 	prog := []byte{
 		0xCD, 0x05, 0x00, // CALL 0x0005
-		0xCD, byte(AddrBDOSEntry&0xFF), byte(AddrBDOSEntry >> 8), // CALL (0x0006) target
+		0xCD, byte(AddrBDOSEntry & 0xFF), byte(AddrBDOSEntry >> 8), // CALL (0x0006) target
 		0x76, // HALT
 	}
 	mem.Load(0x0100, prog)

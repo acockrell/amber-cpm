@@ -4,9 +4,9 @@ import (
 	"os"
 	"testing"
 
-	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
 	"github.com/acockrell/amber-cpm/memory"
+	z80pkg "github.com/acockrell/amber-z80"
 )
 
 // TestCPM22DiskRead drives a CP/M 2.2 BIOS READ end-to-end through the

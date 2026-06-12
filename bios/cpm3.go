@@ -1,8 +1,8 @@
 package bios
 
 import (
-	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	z80pkg "github.com/acockrell/amber-z80"
 )
 
 // CPM3 is the CP/M 3 BIOS personality: 17-entry jump table at
@@ -23,7 +23,7 @@ func NewCPM3At(base uint16) *CPM3 {
 	return &CPM3{Base: base}
 }
 
-func (*CPM3) Name() string      { return "CP/M 3" }
+func (*CPM3) Name() string        { return "CP/M 3" }
 func (p *CPM3) EntryAddr() uint16 { return p.Base }
 
 // InstallJumpTable writes the 17-entry BIOS jump table starting at EntryAddr.
@@ -32,11 +32,7 @@ func (p *CPM3) EntryAddr() uint16 { return p.Base }
 // Entries that return a value in A use IN A,(port) (0xDB) so the In handler
 // result lands in A. Fire-and-forget entries use OUT (port), A (0xD3).
 func (p *CPM3) InstallJumpTable(mem *memory.Memory) {
-	type entry struct {
-		port  byte
-		useIN bool
-	}
-	entries := []entry{
+	entries := []trapEntry{
 		{PortBOOT, false},    // 0  BOOT
 		{PortWBOOT, false},   // 1  WBOOT
 		{PortCONST, true},    // 2  CONST  — returns 0/0xFF in A
@@ -55,17 +51,7 @@ func (p *CPM3) InstallJumpTable(mem *memory.Memory) {
 		{PortLISTST, true},   // 15 LISTST  — returns 0xFF (ready) in A
 		{PortSECTRAN, false}, // 16 SECTRAN — result in HL via Out handler
 	}
-	addr := p.EntryAddr()
-	for _, e := range entries {
-		if e.useIN {
-			mem.Write(addr, 0xDB) // IN A,(n)
-		} else {
-			mem.Write(addr, 0xD3) // OUT (n), A
-		}
-		mem.Write(addr+1, e.port)
-		mem.Write(addr+2, 0xC9) // RET
-		addr += 3
-	}
+	installTrapTable(mem, p.EntryAddr(), entries)
 }
 
 // Dispatch wires the CPU's Out/In functions to the handler set.

@@ -46,13 +46,13 @@ func (d *DiskIO) Drive(idx int) *disk.Drive {
 // Handlers returns the bios.Handlers disk callbacks for use with bios.Init.
 func (d *DiskIO) Handlers() Handlers {
 	return Handlers{
-		HOME: d.home,
-		SELDSK: d.seldsk,
-		SETTRK: func(track int) { d.track = track },
-		SETSEC: func(sector int) { d.sector = sector },
-		SETDMA: func(addr uint16) { d.dma = addr },
-		READ:   d.read,
-		WRITE:  d.write,
+		HOME:    d.home,
+		SELDSK:  d.seldsk,
+		SETTRK:  func(track int) { d.track = track },
+		SETSEC:  func(sector int) { d.sector = sector },
+		SETDMA:  func(addr uint16) { d.dma = addr },
+		READ:    d.read,
+		WRITE:   d.write,
 		SECTRAN: d.sectran,
 	}
 }

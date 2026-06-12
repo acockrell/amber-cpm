@@ -1,0 +1,8 @@
+machine = "osborne-1"
+
+# Osborne 1 diagnostics disk (official OCC test suite): DIAG, KB, VIDEO,
+# SPEED, FILETEST, … on Osborne 1 SSSD skewed media.
+[drives.a]
+type     = "imd"
+path     = "disks/os1dias.imd"
+readonly = true

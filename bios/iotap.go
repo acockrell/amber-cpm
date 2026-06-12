@@ -15,12 +15,12 @@ import (
 // bank-select references on ports 0x00–0x03) shows up here; the
 // catalog drives port-emulation decisions.
 type IOTap struct {
-	mu       sync.Mutex
-	reads    map[byte]int
-	writes   map[byte]int
+	mu        sync.Mutex
+	reads     map[byte]int
+	writes    map[byte]int
 	writeSeen map[byte]map[byte]bool // port → set of values written
-	dump     io.Writer
-	dumpLive bool
+	dump      io.Writer
+	dumpLive  bool
 }
 
 // NewIOTap wraps an existing pair of z80.In / z80.Out handlers. The

@@ -1,0 +1,14 @@
+# KB.COM from the official Osborne diagnostics disk. It reads the BIOS
+# base from (0x0001) and the jump-table entry operands as POINTERS —
+# with amber's old OUT-stub table it read trap opcodes, beeped, and
+# jumped to BIOS BOOT. With real JP entries it loads STDKB.DAT, paints
+# its banner, and polls BIOS CONST for keys. Piped stdin reports a
+# quiet console by policy, so the case pins launch + banner and rides
+# the timeout; full key round-trips need an interactive TTY.
+name          = "kb-diag"
+config        = "configs/os1-diag.toml"
+input         = "KB\n"
+timeout_sec   = 12
+strip_ansi    = true
+allow_timeout = true
+contains      = ["KEYBOARD TEST", "Press RETURN to start test!"]

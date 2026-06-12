@@ -66,12 +66,20 @@ eight discrepancies fixed there). New findings from Phase G/H:
 
 ## 4. BIOS entries
 
-17-entry HLE jump table at 0xE000 (`OUT (port),A; RET` stubs). All
-console/disk entries dispatch to Go handlers; LIST/PUNCH discard;
-READER returns 0x1A. Osborne BIOS extension entries 17–42 (CONFIG,
-direct video calls, …) are **not implemented** — documented gap, revisit
-with Phase I. Note both CP/M personalities currently install the same
-table; the CPM22 BIOS personality exists but isn't selected at runtime.
+Jump table at 0xE100 (real 1.4 base) holds genuine `JP <stub>` entries
+targeting the OUT/IN trap stubs at 0xE181+. This matters: the official
+Osborne diagnostics (os1dias.imd KB.COM) read the BIOS base from
+(0x0001) and the entry operands as POINTERS — with the old `OUT;RET`
+opcodes in the table they read garbage addresses, beeped, and exited
+(found live via -debug-socket watch on the table region). Same bug
+class as the Phase G 0x0005 fix, one level up. The 26 Osborne extension
+entries (17-42) point at a shared RET so callers return gracefully
+instead of NOP-sliding through zeros; their real semantics remain a
+documented gap. `kb-diag` pins the diagnostic's launch + banner; full
+keyboard round-trip works interactively (it polls BIOS CONST, which the
+piped-console policy intentionally reports quiet in scripted runs).
+Note both CP/M personalities install the same trap table; the CPM22
+BIOS personality exists but isn't selected at runtime.
 
 ## 5. Osborne 1a hardware (Phase I.1 research DONE — see docs/osborne1-hardware.md)
 

@@ -1,16 +1,52 @@
 machine = "osborne-1a"
+cpm_version = "2.2"
 
-[drives.a]
-type          = "td0"
-path          = "disks/OS1SYSD.TD0"
-readonly      = true
+[cpu]
+  speed_mhz = 4.0
 
-[drives.b]
-type          = "td0"
-path          = "disks/OS1SYSS.TD0"
-readonly      = true
+[display]
+  columns = 80
+  rows = 24
+  terminal = "adm3a"
 
-[drives.c]
-type          = "td0"
-path          = "disks/OS1DBASE.IMD"
-readonly      = true
+[drives]
+  [drives.a]
+    type = "td0"
+    path = "disks/OS1SYSD.TD0"
+    readonly = true
+    system_tracks = 0
+    [drives.a.geometry]
+      tracks = 0
+      heads = 0
+      sectors = 0
+      sector_size = 0
+  [drives.b]
+    type = "td0"
+    path = "disks/OS1SYSS.TD0"
+    readonly = true
+    system_tracks = 0
+    [drives.b.geometry]
+      tracks = 0
+      heads = 0
+      sectors = 0
+      sector_size = 0
+  [drives.c]
+    type = "imd"
+    path = "/Users/andrewc/Projects/amber-cpm/disks/orbquest/102788756_1.IMD"
+    readonly = true
+    system_tracks = 0
+    [drives.c.geometry]
+      tracks = 0
+      heads = 0
+      sectors = 0
+      sector_size = 0
+  [drives.d]
+    type = "imd"
+    path = "/Users/andrewc/Projects/amber-cpm/disks/orbquest/102789592.IMD"
+    readonly = false
+    system_tracks = 0
+    [drives.d.geometry]
+      tracks = 0
+      heads = 0
+      sectors = 0
+      sector_size = 0

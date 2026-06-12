@@ -23,8 +23,8 @@
 package bios
 
 import (
-	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	z80pkg "github.com/acockrell/amber-z80"
 )
 
 // I/O port assignments for amber's HLE trap stubs.
@@ -37,7 +37,7 @@ import (
 // implementation detail (only the generated stubs reference them), so
 // they are free to live anywhere real hardware doesn't.
 const (
-	PortBDOS    = 0x80
+	PortBDOS     = 0x80
 	PortWarmBoot = 0x81
 
 	// BIOS ports — one per BIOS entry point
@@ -77,12 +77,23 @@ const (
 	// docs/osborne1-hardware.md). Software that hardcodes 1.4 addresses
 	// finds exactly what a real machine provides.
 	AddrBDOSEntry = uint16(0xD306)
-	AddrBIOSBase = uint16(0xE100) // BIOS jump table (17 entries × 3 bytes = 51 bytes)
-	AddrDPB      = uint16(0xE140) // Disk Parameter Block written by BDOS fn31 (15 bytes)
+	// AddrBIOSBase is the jump table: real `JP <stub>` entries. Programs
+	// read the operands as pointers into the BIOS (the os1dias KB.COM
+	// diagnostic computes internal addresses from them) and hook/restore
+	// entries, so the table must look like a real BIOS — trap opcodes
+	// here send such programs off the rails, exactly like the old
+	// 0x0005 trap did. Entries 0-16 are standard CP/M; 17-42 are the
+	// Osborne extension slots, pointed at a shared RET so a caller
+	// returns gracefully instead of NOP-sliding through zeros.
+	AddrBIOSBase = uint16(0xE100) // 43 entries × 3 bytes = 0xE100-0xE180
+	// AddrBIOSStubs holds the OUT/IN trap stubs the JP entries target
+	// (17 × 3 bytes), followed by the shared extension RET.
+	AddrBIOSStubs = uint16(0xE181)
+	AddrDPB       = uint16(0xE1C0) // Disk Parameter Block written by BDOS fn31 (15 bytes)
 	// AddrALV is where BDOS fn 27 stages the current drive's allocation
 	// vector (one bit per block, DSM/8+1 bytes — ≤ 24 bytes for period
 	// floppies). STAT reads it to compute free space.
-	AddrALV = uint16(0xE150)
+	AddrALV = uint16(0xE1D0)
 )
 
 // Handlers holds all BIOS callback functions provided by the caller.
@@ -92,9 +103,9 @@ type Handlers struct {
 	WarmBoot func()
 
 	// Console
-	CONST  func() byte    // return 0xFF if char ready, 0 otherwise
-	CONIN  func() byte    // return next console character
-	CONOUT func(ch byte)  // output character
+	CONST  func() byte   // return 0xFF if char ready, 0 otherwise
+	CONIN  func() byte   // return next console character
+	CONOUT func(ch byte) // output character
 
 	// Disk
 	HOME    func()
@@ -182,6 +193,44 @@ func ReinstallTables(p Personality, mem *memory.Memory) {
 // BIOSEntry returns the address of a BIOS entry point by index (0=BOOT, 1=WBOOT, …).
 func BIOSEntry(idx int) uint16 {
 	return AddrBIOSBase + uint16(idx)*3
+}
+
+// trapEntry describes one BIOS function's trap stub.
+type trapEntry struct {
+	port  byte
+	useIN bool
+}
+
+// installTrapTable writes a real-looking BIOS: a jump table of
+// `JP <stub>` entries at base, the OUT/IN trap stubs at AddrBIOSStubs,
+// and 26 Osborne extension entries (17-42) targeting a shared RET.
+func installTrapTable(mem *memory.Memory, base uint16, entries []trapEntry) {
+	stub := AddrBIOSStubs
+	addr := base
+	for _, e := range entries {
+		mem.Write(addr, 0xC3) // JP stub
+		mem.Write(addr+1, byte(stub&0xFF))
+		mem.Write(addr+2, byte(stub>>8))
+		addr += 3
+
+		if e.useIN {
+			mem.Write(stub, 0xDB) // IN A,(n)
+		} else {
+			mem.Write(stub, 0xD3) // OUT (n), A
+		}
+		mem.Write(stub+1, e.port)
+		mem.Write(stub+2, 0xC9) // RET
+		stub += 3
+	}
+	// Shared no-op for the Osborne extension entries.
+	ret := stub
+	mem.Write(ret, 0xC9)
+	for i := len(entries); i < 43; i++ {
+		a := base + uint16(i)*3
+		mem.Write(a, 0xC3)
+		mem.Write(a+1, byte(ret&0xFF))
+		mem.Write(a+2, byte(ret>>8))
+	}
 }
 
 // SetDriveUser writes the current drive/user byte at 0x0004.

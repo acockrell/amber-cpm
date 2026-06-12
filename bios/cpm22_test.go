@@ -3,8 +3,8 @@ package bios
 import (
 	"testing"
 
-	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	z80pkg "github.com/acockrell/amber-z80"
 )
 
 // TestCPM22ConsoleRouting confirms the CP/M 2.2 BIOS dispatcher routes

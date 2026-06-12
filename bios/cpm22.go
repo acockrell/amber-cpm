@@ -1,8 +1,8 @@
 package bios
 
 import (
-	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	z80pkg "github.com/acockrell/amber-z80"
 )
 
 // CPM22 is the CP/M 2.2 BIOS personality.
@@ -31,17 +31,13 @@ func NewCPM22At(base uint16) *CPM22 {
 	return &CPM22{Base: base}
 }
 
-func (*CPM22) Name() string       { return "CP/M 2.2" }
+func (*CPM22) Name() string        { return "CP/M 2.2" }
 func (p *CPM22) EntryAddr() uint16 { return p.Base }
 
 // InstallJumpTable writes the 17-entry CP/M 2.2 jump table.
 // Layout is identical to the first 17 entries of CP/M 3 (see cpm3.go).
 func (p *CPM22) InstallJumpTable(mem *memory.Memory) {
-	type entry struct {
-		port  byte
-		useIN bool
-	}
-	entries := []entry{
+	entries := []trapEntry{
 		{PortBOOT, false},    // 0  BOOT     (cold start)
 		{PortWBOOT, false},   // 1  WBOOT    (warm boot)
 		{PortCONST, true},    // 2  CONST    — returns 0/0xFF in A
@@ -60,17 +56,7 @@ func (p *CPM22) InstallJumpTable(mem *memory.Memory) {
 		{PortLISTST, true},   // 15 LISTST   — returns 0xFF (ready) in A
 		{PortSECTRAN, false}, // 16 SECTRAN  — result in HL via Out handler
 	}
-	addr := p.EntryAddr()
-	for _, e := range entries {
-		if e.useIN {
-			mem.Write(addr, 0xDB) // IN A,(n)
-		} else {
-			mem.Write(addr, 0xD3) // OUT (n), A
-		}
-		mem.Write(addr+1, e.port)
-		mem.Write(addr+2, 0xC9) // RET
-		addr += 3
-	}
+	installTrapTable(mem, p.EntryAddr(), entries)
 }
 
 // Dispatch installs Out/In handlers. Console and disk groups are
