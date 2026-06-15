@@ -617,11 +617,13 @@ func consoleWrite(s string) {
 				outState = 3
 			case 3: // waiting for col byte
 				outState = 0
-				// Emit CP/M-relative coordinates (1-based). Viewport (if
-				// installed) translates to host origin; raw stdout sees
-				// program-intended absolute moves.
-				outWritef("\x1b[%d;%dH", int(outCursorRow)+1, int(ch)+1)
-				outCol = int(ch)
+				// ADM-3A ESC=: both bytes are offset by +32. Subtract the
+				// bias before emitting 1-based ANSI CUP so the viewport (or
+				// raw terminal) sees program-intended display coordinates.
+				row := int(outCursorRow) - 32
+				col := int(ch) - 32
+				outWritef("\x1b[%d;%dH", row+1, col+1)
+				outCol = col
 			case 4: // ESC S row — consumed (hardware window scroll)
 				outState = 5
 			case 5: // ESC S col — consumed

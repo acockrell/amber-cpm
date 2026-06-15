@@ -94,6 +94,13 @@ const (
 	// vector (one bit per block, DSM/8+1 bytes — ≤ 24 bytes for period
 	// floppies). STAT reads it to compute free space.
 	AddrALV = uint16(0xE1D0)
+
+	// AddrDPHBase is the base of the fake DPH table Amber places in high
+	// memory so that programs like WordStar can recover the drive index
+	// from a DPH pointer via (ptr - AddrDPHBase) / DPHEntrySize.
+	// See docs/accuracy-audit.md for derivation.
+	AddrDPHBase  = uint16(0xFF21)
+	DPHEntrySize = uint16(16) // CP/M 2.2 DPH is 16 bytes
 )
 
 // Handlers holds all BIOS callback functions provided by the caller.

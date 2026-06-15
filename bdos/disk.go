@@ -1,9 +1,6 @@
 package bdos
 
 import (
-	"fmt"
-	"os"
-
 	"github.com/acockrell/amber-cpm/bios"
 	"github.com/acockrell/amber-cpm/disk"
 )
@@ -61,16 +58,20 @@ func (b *BDOS) driveIsReadOnly(driveIdx int) bool {
 }
 
 // fn14: Select Disk — E = drive (0=A … 15=P).
+// Returns HL = bios.AddrDPHBase + drv*bios.DPHEntrySize, encoding the drive
+// index in the pointer arithmetic that period software (WordStar, dBase II)
+// uses to recover the drive letter: drive = (HL - base) / 16.  Returns HL=0
+// for unmounted/out-of-range drives per DRI convention.
 func (b *BDOS) fnSelectDisk() {
 	drv := int(b.cpu.E)
 	if drv >= 16 || b.drives[drv] == nil {
-		fmt.Fprintf(os.Stderr, "BDOS: select disk %c — not mounted\n", 'A'+drv)
-		b.setReturnByte(0xFF)
+		b.setReturnWord(0)
 		return
 	}
 	b.drive = drv
 	bios.SetDriveUser(b.mem, b.drive, b.user)
-	b.setReturnByte(0)
+	dph := bios.AddrDPHBase + uint16(drv)*bios.DPHEntrySize
+	b.setReturnWord(dph)
 }
 
 // fn24: Return Login Vector — bitmap of mounted drives.

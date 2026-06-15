@@ -64,10 +64,7 @@ func (d *DiskIO) seldsk(driveIdx, flags int) uint16 {
 		return 0 // 0 = error: drive not available
 	}
 	d.drive = driveIdx
-	// HLE BDOS never dereferences the DPH pointer, so a non-zero
-	// placeholder is sufficient. A native-disk boot path would need
-	// real DPHs built from each drive's DPB.
-	return 0x0100
+	return AddrDPHBase + uint16(driveIdx)*DPHEntrySize
 }
 
 // logicalToPhysical maps a 1-based CP/M logical (128-byte) sector

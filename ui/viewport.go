@@ -434,8 +434,12 @@ func (v *Viewport) Flush() {
 	if buf.Len() == 0 {
 		return
 	}
+	parkCol := v.cursor.col
+	if parkCol >= v.Cols {
+		parkCol = v.Cols - 1
+	}
 	fmt.Fprintf(&buf, "\x1b[0m\x1b[%d;%dH",
-		v.originRow+v.cursor.row, v.originCol+v.cursor.col)
+		v.originRow+v.cursor.row, v.originCol+parkCol)
 	_, _ = io.WriteString(v.Out, buf.String())
 }
 
