@@ -21,11 +21,13 @@ func cellAt(v *Viewport, row, col int) rune {
 	return v.cells[row*v.Cols+col].r
 }
 
-func TestViewport_PrintableWrap(t *testing.T) {
+func TestViewport_PrintableClip(t *testing.T) {
+	// Viewport clips at the right margin — no auto-wrap. Period software uses
+	// explicit cursor moves between rows; auto-wrapping would clobber content.
 	v, _ := newTestVP(t, 4, 2)
-	v.Write([]byte("ABCDE"))
-	if cellAt(v, 0, 0) != 'A' || cellAt(v, 0, 3) != 'D' || cellAt(v, 1, 0) != 'E' {
-		t.Fatalf("wrap wrong: row0=%q row1=%q",
+	v.Write([]byte("ABCDE")) // 'E' is beyond col 3 — clipped, not wrapped
+	if cellAt(v, 0, 0) != 'A' || cellAt(v, 0, 3) != 'D' || cellAt(v, 1, 0) != ' ' {
+		t.Fatalf("clip wrong: row0=%q row1=%q (E should be dropped)",
 			runesOf(v, 0), runesOf(v, 1))
 	}
 }

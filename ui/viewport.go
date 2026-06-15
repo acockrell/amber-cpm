@@ -257,8 +257,11 @@ func (v *Viewport) handleByte(b byte) {
 
 func (v *Viewport) putRune(r rune) {
 	if v.cursor.col >= v.Cols {
-		v.cursor.col = 0
-		v.lineFeed()
+		// Clip at right margin — do not auto-wrap. Period software (WordStar,
+		// games) uses explicit cursor moves between rows; wrapping content past
+		// the viewport width would clobber the next row's intended content.
+		// Caller can use '\r' or ESC=rc to reset the column.
+		return
 	}
 	if v.cursor.row < 0 || v.cursor.row >= v.Rows {
 		return
