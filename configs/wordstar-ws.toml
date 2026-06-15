@@ -1,0 +1,24 @@
+machine = "osborne-1a"
+
+[drives.a]
+type     = "td0"
+path     = "disks/OS1SYSD.TD0"
+readonly = true
+
+[drives.b]
+type     = "td0"
+path     = "disks/td0/os1wrdst.td0"
+readonly = true
+
+# Scratch drive: WS creates its work file and saves the document here.
+# Materialised by the validation harness before each run.
+[drives.c]
+type          = "img"
+path          = "tmp/scratch-ws.img"
+readonly      = false
+system_tracks = 3
+[drives.c.geometry]
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024

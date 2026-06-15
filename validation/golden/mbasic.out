@@ -1,0 +1,16 @@
+A>B:
+B>MBASIC
+BASIC-80 Rev. 5.21
+[CP/M Version]
+Copyright 1977-1981 (C) by Microsoft
+Created: 29-May-81
+28499 Bytes free
+Ok
+PRINT 2+2
+ 4 
+Ok
+SYSTEM
+
+
+B>BYE
+

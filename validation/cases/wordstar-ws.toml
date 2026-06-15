@@ -1,0 +1,19 @@
+# WordStar 2.26 file-create round-trip -- exercises fn 22 MakeFile on a
+# writable image drive (was the root cause of WS failures before Phase H).
+# WS C:TEST.TXT opens the editor, creates the work file (TEST.$$$) via
+# fn 22, types one line, ^KX saves TEST.TXT and deletes the work file.
+# DIR C: then confirms the document was persisted.
+name        = "wordstar-ws"
+config      = "configs/wordstar-ws.toml"
+raw_input   = true
+input       = "B:\rWS C:TEST.TXT\rhello world\r\u000bX\rC:\rDIR\rBYE\r"
+timeout_sec = 20
+strip_ansi  = true
+contains    = ["MicroPro", "TEST     TXT"]
+
+[[scratch_img]]
+path        = "tmp/scratch-ws.img"
+tracks      = 40
+heads       = 1
+sectors     = 5
+sector_size = 1024

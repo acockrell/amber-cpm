@@ -180,9 +180,13 @@ func (b *BDOS) fnOpenFile() {
 	copy(of.ext[:], fcb.Ext[:])
 	b.openFiles[fcbAddr] = of
 
-	// Fill FCB from first extent
+	// Fill FCB from first extent.
+	// CP/M 2.2 fn15 always resets EX=0/CR=0 — the FCB position starts at the
+	// beginning of the file regardless of which directory extent was found.
+	// Copying e.EX here would place the position mid-file on EXM>0 disks
+	// (e.g. Osborne SSSD EXM=1 where the sole directory entry carries EX=1).
 	e := entries[0]
-	fcb.EX = e.EX
+	fcb.EX = 0
 	fcb.S1 = e.S1
 	fcb.S2 = e.S2
 	fcb.RC = e.RC

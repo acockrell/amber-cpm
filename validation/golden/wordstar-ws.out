@@ -1,0 +1,42 @@
+A>B:
+B>WS C:TEST.TXT
+7 7 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+" )  MicroPro WordStar  release 2.26  serial # WY4432FG      
+  COPYRIGHT (C) 1981  MicroPro International Corporation  
+
+(            ) Osborne I                        
+(            ) Teletype-like printer            
+(            ) No communications protocol       
+(            ) CP/M List Output driver (LST:)   
+(* EW FILE(+ , !  ) )  WAIT  (! ) CURSOR:    ^A=left word      ^S=left char    ^D=right char    ^F=right word  (" )            ^E=up line        ^X=down line                                    (# ) SCROLL:    ^Z=up line        ^W=down line    ^C=up screen     ^R=down screen ($ ) DELETE:    DEL=char left     ^G=char right   ^T=word right    ^Y=entire line (% ) OTHER:    ^V=insert off/on   ^I=tab         RETURN=end para   ^U=stop        (& )         ^N=insert a RETURN   ^B=reform to end para     ^L=find/replace again (' ) HELP:   ^J displays menu of information commands                             (( ) PREFIX KEYS   ^Q ^J ^K ^O ^P   display menus of additional commands          () )o.) * *o.+                                                                                .,o.-o..o./o.0o.1o.2o.3o.4o.5o.6o. ):TEST.TXT(  AGE 1( INE 1( OL 01(             NSERT ON() ----!----!----!----!----!----!----!----!----!----!----!--------R(               * h H(*!e H(*"l H(*#l H(*$o H(*%  H(*&w H(*'o H(*(r G0(*)l H(**d H(*++ *o< A( OL 01(+   )^K(!  ) )  WAIT  (!       )  ^K PREFIX                 (to cancel prefix, press SPACE bar)  (" ) END EDIT/SAVE:     D=Done edit    X=done, eXit   S=Save, reedit   Q=abandon (# ) MARK BLOCK:        B=Block start  K=blocK end    H=Hide/display             ($ ) BLOCK OPERATIONS:  V=moVe block   C=Copy block   Y=delete block   W=Write   (% ) ADDITIONAL FILES   R=Read file    W=Write block  J=delete file              (& )  & PRINTING:       O=cOpy file    E=rEname file  P=Print a file             (' ) DISK & DIRECTORY:  L=change Logged disk          F=File directory on (FF))  (( ) PLACE MARKERS:     0-9 = set/hide place marker 0-9                          () +  ):TEST.TXT(  AGE 1( INE 2( OL 01(             NSERT ON(+  "( ) )  WAIT  (!  #! !&"    ) SAVING (# $ "+ILE C:TEST.TXT(# $ ": ):TEST.TXT(  AGE 1( INE 2( OL 01(             NSERT ON($ % & ' ( ": ) )  WAIT  (! ":7 7 
+
+B>
+B>C:
+C>DIR
+
+TEST     TXT    
+C>BYE
+

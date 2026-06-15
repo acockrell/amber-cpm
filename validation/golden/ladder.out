@@ -1,0 +1,21 @@
+A>LADDER
+               LL                     dd       dd
+               LL                     dd       dd                      tm
+               LL         aaaa     ddddd    ddddd    eeee   rrrrrrr
+               LL        aa  aa   dd  dd   dd  dd   ee  ee  rr    rr
+               LL        aa  aa   dd  dd   dd  dd   eeeeee  rr
+               LL        aa  aa   dd  dd   dd  dd   ee      rr
+               LLLLLLLL   aaa aa   ddd dd   ddd dd   eeee   rr
+
+
+(c) 1982, 1983 Yahoo Software
+10970 Ashton Ave.  Suite 312
+Los Angeles, Ca  90024
+
+
+P = Play game
+L = Change level of difficulty
+C = Configure Ladder
+I = Instructions
+E = Exit Ladder
+Version : 1.30Terminal: DIGITAL VT180      Up = W  Down = S  Left = A  Right = DJump = Space   Stop = OtherHigh Scores1)  226700  KARL SCHORN2)  145500  Karl S3)   93300  BERNHARD G4)   92800  KARL SCHORN5)   87800  BERNHARD GDifficulty level: 1Enter one of the above: Come on, we don't have all day!                               Enter one of the above: You eat quiche!               Enter one of the above: 

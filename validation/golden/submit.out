@@ -1,0 +1,10 @@
+A>SUBMIT TEST.SUB
+
+
+A>DIR *.COM
+
+SUBMIT   COM    
+A>DIR *.SUB
+
+TEST     SUB    
+A>

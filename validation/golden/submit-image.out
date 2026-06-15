@@ -1,0 +1,16 @@
+A>PIP A:=B:TEST.SUB
+
+
+A>SUBMIT TEST.SUB
+
+
+A>DIR *.COM
+
+MOVCPM   COM    ASM      COM    AUTOST   COM    COPY     COM  
+DDT      COM    DUMP     COM    ED       COM    HELP     COM  
+LOAD     COM    PIP      COM    SETUP    COM    STAT     COM  
+SUBMIT   COM    SYSGEN   COM    XDIR     COM    XSUB     COM  
+A>DIR *.SUB
+
+TEST     SUB    
+A>

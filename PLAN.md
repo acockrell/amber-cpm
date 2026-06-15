@@ -631,7 +631,7 @@ KB's full keyboard round-trip also still wants an interactive pass.
 
 ## Phase L — Validation expansion + audit close-out (P2)
 
-- [~] **L.1** Red-first cases for remaining titles. Done June 2026:
+- [x] **L.1** Red-first cases for remaining titles. Done June 2026:
   - `ddt-breakpoint` — A100 assemble / G100,103 / X register check
     (green first try; pins RST 7 patch/restore + flags at break).
   - `dbase-create` — CREATE → APPEND → LIST on a writable scratch
@@ -642,12 +642,25 @@ KB's full keyboard round-trip also still wants an interactive pass.
     aborted after CREATE. Fixed with `bdos/file.go resolveOpenFile`
     (implicit re-open from FCB contents on miss/mismatch), pinned by
     `TestCopiedFCBIsValidHandle`. Audit doc §2/§6 updated.
+  - `wordstar-ws` — WS 2.26 opens C:TEST.TXT on a writable scratch
+    image, types text, saves with ^KX, DIR confirms TEST.TXT exists.
+    **Red case found a P0-class BDOS fidelity bug**: `fnOpenFile`
+    copied directory entry EX into FCB; on EXM=1 disks (Osborne SSSD)
+    the sole entry has EX=1, so WS page-sought from mid-file and hit
+    EOF (Error E39) before any text was entered. Fixed `fcb.EX = 0` —
+    CP/M 2.2 fn 15 always positions at the start of the file.
+    Audit doc §2/§6 updated.
   - Parked (no image): Turbo Pascal compile-to-disk, and **WordStar
     INSTALL** — disks/td0/os1wrdst.td0 carries no INSTALL.COM (it's a
     pre-installed build: WS.COM + overlays + AUTOST only).
-- [ ] **L.2** Promote `contains` cases to golden snapshots once stable.
-- [ ] **L.3** Close out every audit-doc row with PASS / DEVIATION /
-  WONTFIX.
+- [x] **L.2** Promote `contains` cases to golden snapshots once stable.
+  Done June 2026: 17 deterministic golden files seeded; `dbase-ii`
+  excluded (allow_timeout, timing-dependent output size). `make
+  validate` runs 18/19 PASS (1 SKIP: turbo-pascal-3).
+- [x] **L.3** Close out every audit-doc row with PASS / DEVIATION /
+  WONTFIX. Done June 2026: IOBYTE hedge removed (BIOS confirmed from
+  Phase I.1 docs); ^S/^Q/^P/^C and sparse-block rows marked WONTFIX;
+  WordStar row updated to GREEN.
 
 ---
 
