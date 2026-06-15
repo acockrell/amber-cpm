@@ -62,6 +62,10 @@ func (b *BDOS) driveIsReadOnly(driveIdx int) bool {
 // index in the pointer arithmetic that period software (WordStar, dBase II)
 // uses to recover the drive letter: drive = (HL - base) / 16.  Returns HL=0
 // for unmounted/out-of-range drives per DRI convention.
+//
+// A must be 0 on success — real BIOS SELDSK exits via XOR A; RET (os1-144.rom
+// 0x0F61). setReturnWord sets A=HL_lo which is non-zero for any real drive;
+// override it so period software (WordStar) that branches on A sees success.
 func (b *BDOS) fnSelectDisk() {
 	drv := int(b.cpu.E)
 	if drv >= 16 || b.drives[drv] == nil {
@@ -72,6 +76,7 @@ func (b *BDOS) fnSelectDisk() {
 	bios.SetDriveUser(b.mem, b.drive, b.user)
 	dph := bios.AddrDPHBase + uint16(drv)*bios.DPHEntrySize
 	b.setReturnWord(dph)
+	b.cpu.A = 0 // real BIOS: XOR A; RET on success
 }
 
 // fn24: Return Login Vector — bitmap of mounted drives.
