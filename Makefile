@@ -16,7 +16,7 @@ build-amber: ## Build the main emulator binary
 	go build $(GOFLAGS) -o $(BINARY) .
 
 build-tools: build-amber-config ## Build all tools in the cmd directory
-	@for tool in diskinfo extract runtrace validate; do \
+	@for tool in diskinfo extract mkscratch runtrace validate; do \
 		echo "Building $$tool..."; \
 		go build $(GOFLAGS) -o $(BUILD_DIR)/$$tool ./cmd/$$tool; \
 	done
