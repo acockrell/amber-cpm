@@ -9,17 +9,19 @@ import (
 	"unicode/utf8"
 )
 
-// Viewport is an ANSI/VT100 cell-buffer renderer that keeps CP/M output
-// pinned inside a fixed-size box at a known origin within the host
+// Viewport is an ANSI/VT100 + TeleVideo cell-buffer renderer that keeps CP/M
+// output pinned inside a fixed-size box at a known origin within the host
 // terminal. Programs targeting a 24×80 display (Ladder, CatChum, etc.)
 // can issue absolute cursor moves without colliding with amber's
 // chrome (menu bar row 1, separator row H-1, status bar row H).
 //
 // Write parses incoming bytes (raw printable + a subset of CSI:
-// CUP, CUU/CUD/CUF/CUB, ED, EL, SGR, plus CR/LF/BS/BEL/TAB) and mutates
-// an internal cell buffer. Flush diffs against a shadow and emits the
-// minimal cursor moves + runs to the host terminal at the configured
-// origin.
+// CUP, CUU/CUD/CUF/CUB, ED, EL, SGR, plus CR/LF/BS/BEL/TAB) and a subset
+// of TeleVideo 912/920 codes used by period Osborne software (WordStar etc.):
+// ESC = r c (direct cursor address), ESC ( / ESC ) (reverse video on/off),
+// ESC T (erase to end of line). Cell buffer mutated on write; Flush diffs
+// against a shadow and emits the minimal cursor moves + runs to the host
+// terminal at the configured origin.
 type Viewport struct {
 	Cols, Rows int
 	Out        io.Writer
@@ -34,9 +36,15 @@ type Viewport struct {
 	originRow int    // 1-based row in host terminal
 	originCol int    // 1-based col
 
-	// CSI parser state
-	pState  int    // 0=normal, 1=ESC, 2=CSI body
+	// Parser state:
+	//   0 = normal
+	//   1 = saw ESC
+	//   2 = CSI body (ESC [)
+	//   3 = TeleVideo ESC = row byte pending
+	//   4 = TeleVideo ESC = col byte pending (row stored in ptvRow)
+	pState  int
 	pParams []byte // raw CSI parameter bytes
+	ptvRow  int    // row value accumulated during TeleVideo ESC = parsing
 
 	// UTF-8 accumulator for multi-byte runes (Osborne block glyphs etc.)
 	utf8Buf  [4]byte
@@ -174,13 +182,35 @@ func (v *Viewport) feed(b byte) {
 		}
 		v.handleByte(b)
 	case 1:
-		if b == '[' {
+		switch b {
+		case '[':
 			v.pState = 2
 			v.pParams = v.pParams[:0]
-			return
+		case '=':
+			v.pState = 3 // TeleVideo direct cursor address: row byte next
+		case '(':
+			v.curSGR = "7" // TeleVideo: enter reverse video
+			v.pState = 0
+		case ')':
+			v.curSGR = "" // TeleVideo: exit reverse video
+			v.pState = 0
+		case 'T', 'K':
+			v.eraseLine(0) // TeleVideo: erase to end of line
+			v.pState = 0
+		default:
+			v.pState = 0 // unknown 2-byte ESC sequence — drop
 		}
-		// Unknown ESC sequence — drop.
+		return
+	case 3: // TeleVideo ESC = : row byte
+		v.ptvRow = int(b) - 32
+		v.pState = 4
+		return
+	case 4: // TeleVideo ESC = : col byte
+		col := int(b) - 32
+		v.cursor.row = clamp(v.ptvRow, 0, v.Rows-1)
+		v.cursor.col = clamp(col, 0, v.Cols-1)
 		v.pState = 0
+		return
 	case 2:
 		// CSI body: collect params (0x30-0x3F) and intermediates (0x20-0x2F),
 		// terminated by a final byte (0x40-0x7E).

@@ -170,11 +170,11 @@ func materializeScratch(s ScratchImg) error {
 
 // ansiRE matches CSI sequences (ESC [ ... letter), simple ESC sequences,
 // and bare CR; the harness preserves \n so line structure stays diff-able.
-// Strip CSI sequences, charset designators, two-byte ESC commands, single-
-// char ESC commands (ESC + any uppercase letter — covers things like
-// ESC S / ESC D / ESC = / ESC ) that period CP/M apps spray everywhere),
-// and bare CR (so line structure stays diff-able).
-var ansiRE = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-Za-z]|\x1b[A-Z=>?78]|\r")
+// TeleVideo direct cursor address (ESC = r c) is a 4-byte sequence: ESC, '=',
+// and two data bytes (row+32, col+32) — listed first so the 4-byte form wins
+// over the shorter ESC[A-Z=>?78] alternative that would consume only 2 bytes
+// and leave the data bytes as printable garbage in the golden.
+var ansiRE = regexp.MustCompile("\x1b=[^\x1b\n]{2}|\x1b\\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-Za-z]|\x1b[A-Z=>?78]|\r")
 
 func stripANSI(b []byte) []byte {
 	return ansiRE.ReplaceAll(b, nil)
