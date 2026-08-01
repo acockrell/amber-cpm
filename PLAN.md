@@ -697,6 +697,91 @@ If we ever revive the work, the bones above are still in the tree.
 
 ---
 
+## Phase M — ADM-3A graphics character set (ESC g/G)
+
+Goal: implement the `ESC g` / `ESC G` graphics-mode toggle noted as
+missing in `docs/osborne1-hardware.md:86` (amber's translator "currently
+lacks ESC S/Q/W/E/R/T/L/M, ^K/^L/^Z/0x1E — audit item"; g/G specifically
+is the mosaic/graphics-character-set toggle, not a bitmap mode). Real
+ADM-3A-derived terminals reinterpret subsequent byte codes through an
+alternate glyph table while in graphics mode; amber already maps the
+Osborne's low-range (0x00–0x1F) block-graphics bytes for direct video
+(`DefaultOsborneGlyphs`, Phase C.2) but the viewport's ANSI/TeleVideo
+translator doesn't yet toggle an equivalent mode for BDOS-console output.
+
+- [ ] **M.1** Research (blocking, in-repo sources only — no guessed
+  mappings, same discipline as I.1): confirm from the Tech Manual /
+  `os1-144.rom` disassembly exactly what `ESC g`/`ESC G` toggles —
+  which byte range gets reinterpreted, and against which glyph table.
+- [ ] **M.2** Extend `ui/viewport.go`'s escape-state machine (alongside
+  the existing TeleVideo `ESC (`/`ESC )` reverse-video toggle at
+  viewport.go:191–196) with a graphics-mode flag; while set, route
+  byte→rune through the Osborne graphics table instead of ASCII.
+  Reuse/extend `DefaultOsborneGlyphs` rather than duplicating the map.
+- [ ] **M.3** Confirm interaction with the existing low-char (0x00–0x1F)
+  mapping already wired for direct video (Phase C.2) — determine
+  whether M.1's research shows g/G affects a disjoint byte range or
+  overlaps it, and reconcile so both console and direct-video paths
+  agree on one glyph table.
+- [ ] **M.4** Unit tests in `ui/viewport_test.go`: `ESC g` enters
+  graphics mode and subsequent bytes render as the correct glyphs,
+  `ESC G` exits back to normal ASCII rendering.
+- [ ] **M.5** Validation case following the `testdata/video/hello.com`
+  + `video-hello.toml` pattern (Phase C.4): a small fixture emitting
+  `ESC g <bytes> ESC G`, golden-diffed.
+
+Exit: `ESC g`/`ESC G` round-trips correctly through the viewport;
+`docs/osborne1-hardware.md:86` updated to drop g/G from the gap list;
+no regression in the existing green validation matrix.
+
+---
+
+## Phase N — Amstrad PCW bitmapped-screen rendering (half-block)
+
+Goal: render a PCW-style 720×256 1bpp memory-mapped framebuffer into
+the terminal using Unicode half-block glyphs (`▀`/`▄`), the same
+sub-cell technique terminal image viewers `chafa`/`timg` use for their
+universal fallback path. None of amber's terminal targets (Cool Retro
+Term included) support sixel or the Kitty graphics protocol, so a
+character-cell approximation is the only rendering path that works
+everywhere. **Scope note:** this phase covers only the framebuffer→text
+renderer. It assumes a PCW machine profile already exists (Z80/CP/M 3
+core reuse, banked memory along the lines of Phase E, 3" disk image
+support) — that machine bring-up is separate future work and not
+covered here.
+
+- [ ] **N.1** Research (blocking, in-repo/period sources only — same
+  citation discipline as I.1): confirm the PCW framebuffer base
+  address, stride, and bit-packing (bits-per-pixel, row order) before
+  any address lands in Go code.
+- [ ] **N.2** Reuse the existing `memory.Memory.SetWriteHook` mechanism
+  (landed Phase C.1) to watch the framebuffer range and mark
+  dirty rows/bytes, rather than rescanning the full ~23 KB buffer every
+  flush.
+- [ ] **N.3** New renderer (e.g. `ui/pcw_video.go`): shadow bitmap fed
+  by the write hook; on `Flush`, samples pairs of vertical pixel rows
+  and emits `▀`/`▄`/`█`/space runs into the shared `ui.Viewport` cell
+  buffer via its existing arbitrary-UTF-8-rune cell path (the same one
+  Osborne block glyphs already use, `ui/viewport.go putRune`) — do not
+  stand up a second independent rendering surface.
+- [ ] **N.4** Dirty-row coalescing at half-block-cell granularity,
+  mirroring `OsborneVideo`'s contiguous-run coalescing (Phase C.3) so
+  the 30 Hz flush stays cheap.
+- [ ] **N.5** Fixture + validation case following the
+  `testdata/video/hello.com` + `video-hello.toml` pattern (Phase C.4):
+  a minimal program (or direct memory poke via the `-run` harness) that
+  draws a known test pattern (checkerboard, a few lines) into the
+  framebuffer; golden-diff the rendered half-block output.
+- [ ] **N.6** Unit tests mirroring `ui/osborne_video_test.go`'s shape:
+  pixel-pair→glyph mapping correctness for all four on/off
+  combinations, stride/bounds rejection, dirty coalescing.
+
+Exit: the fixture pattern renders correctly as half-block glyphs in the
+viewport, confirmed visually in Cool Retro Term, with no dependency on
+sixel/Kitty support.
+
+---
+
 ## Out of scope (durable)
 
 - TD0 write-back (LZH re-compression). IMD/IMG write-back was
