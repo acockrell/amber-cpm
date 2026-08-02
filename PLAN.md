@@ -792,6 +792,31 @@ sixel/Kitty support.
 
 ---
 
+## Known gaps (unscheduled)
+
+Small, real issues not yet worth a full phase. Pick up opportunistically.
+
+- **Drive Manager `[M]ount` silently no-ops outside the repo root.**
+  `pickFile` (`ui/operator.go:282`) does `os.ReadDir("disks")` against
+  the process's CWD rather than a config-derived path. Running
+  `./amber` from `build/` (no local `disks/` subfolder there) makes
+  `M` look like a dead key — `pickFile` returns `""` on a missing/empty
+  directory with no `showError`, unlike the mount-failure path
+  (`ui/operator.go:130-131`). Fix direction: resolve the disks path
+  against something stable instead of CWD, and surface an error when
+  the picker comes up empty. Bundle with the broader ask below rather
+  than a narrow CWD fix, since the right "stable path" is exactly what
+  that work defines.
+  - **Broader want**: centralize amber's config files and disk images
+    under `~/.amber` (or similar) instead of relying on relative paths
+    from wherever the binary happens to be invoked. Would also fix the
+    above at the root rather than patching `pickFile` in isolation.
+    No design work done yet — layout (`~/.amber/config/`,
+    `~/.amber/disks/`?), migration of existing `configs/`/`disks/`
+    users, and interaction with `hostfs`-mounted drives are all open.
+
+---
+
 ## Out of scope (durable)
 
 - TD0 write-back (LZH re-compression). IMD/IMG write-back was
