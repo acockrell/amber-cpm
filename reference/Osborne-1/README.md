@@ -36,5 +36,25 @@ byte at offset `row*256 + char_code` gives that row of that character.
 
 This ROM contains only the **text-mode** font. The Osborne 1
 **graphics-mode** character set (used by AUTOST and other software
-after `ESC g`) lives in a *different* ROM — the original 52-col
-Osborne 1 video ROM, which is not in this directory.
+after `ESC g`) lives in a *different* ROM — see
+`occ-7a3007-00-reva.rom` below.
+
+## occ-7a3007-00-reva.rom — 52-col character generator (4 KB, 2 KB used)
+
+The original 52-col Osborne 1 video ROM, sourced from
+[archive.org/details/osborne-1-roms](https://archive.org/details/osborne-1-roms)
+(dumped as a 2732, S/N 224 mainboard). The two 2048-byte halves are
+identical; CRC32 of either half is `0x6c1eab0d`, matching MAME's
+known-good hash for `7a3007-00.ud15`
+(`src/mame/osborne/osborne1.cpp`) — confirms this is the genuine
+character-generator ROM, not a red herring.
+
+128 characters × 10 rows, 8 pixels wide. Addressing (from MAME's
+`draw_rows`): byte at `(row<<7) | (char_code & 0x7f)` gives that row of
+that character; bit 7 of the character byte selects underline (row 9
+forced solid), it isn't part of character selection — so only 128
+codes are addressable despite the ROM's 8-bit character byte. Codes
+0x00–0x1F hold the graphics-mode glyph set entered via `ESC g` (see
+`bdos/console.go osborneGraphics` for the decoded Unicode
+approximations); codes 0x20+ overlap the ASCII range with the normal
+text font.

@@ -83,8 +83,12 @@ empirically with `-debug-socket watch` once wired.
   keyboard lock/unlock, ESC = cursor XY, ESC S screen XY, ESC Q/W
   ins/del char, ESC E/R ins/del line, ESC T clear-EOL, ESC )/( half
   intensity, ESC L/M underline start/end, ESC g/G graphics, ESC [ home.
-  (amber's translator currently lacks ESC S/Q/W/E/R/T/L/M, ^K/^L/^Z/0x1E
-  — audit item.)
+  All of the above are implemented in `bdos/console.go consoleWrite`
+  (this line was stale — the gap it described was closed by commit
+  d7842a1 without an audit-doc update). `ESC g/G`'s glyph table is now
+  verified against the real character-generator ROM (see
+  `reference/Osborne-1/README.md` and `bdos/console.go osborneGraphics`)
+  rather than guessed.
 
 ## Interrupts (ROM 0x0005-0x0043, 0x070B)
 
