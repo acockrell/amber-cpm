@@ -699,40 +699,50 @@ If we ever revive the work, the bones above are still in the tree.
 
 ## Phase M — ADM-3A graphics character set (ESC g/G)
 
-Goal: implement the `ESC g` / `ESC G` graphics-mode toggle noted as
-missing in `docs/osborne1-hardware.md:86` (amber's translator "currently
-lacks ESC S/Q/W/E/R/T/L/M, ^K/^L/^Z/0x1E — audit item"; g/G specifically
-is the mosaic/graphics-character-set toggle, not a bitmap mode). Real
-ADM-3A-derived terminals reinterpret subsequent byte codes through an
-alternate glyph table while in graphics mode; amber already maps the
-Osborne's low-range (0x00–0x1F) block-graphics bytes for direct video
-(`DefaultOsborneGlyphs`, Phase C.2) but the viewport's ANSI/TeleVideo
-translator doesn't yet toggle an equivalent mode for BDOS-console output.
+Landed August 2026. **Scope changed from the original writeup**: M.1's
+research found `ESC g`/`ESC G` was already fully implemented in
+`bdos/console.go consoleWrite` (commit d7842a1, June 2026) — the audit
+note this phase was based on (`docs/osborne1-hardware.md:86`) was
+stale, describing a gap that had already been closed without the doc
+being updated. `ui/viewport.go` never needed its own copy of the
+toggle: `consoleWrite` fully resolves `ESC g` graphics bytes to Unicode
+glyphs before the viewport ever sees them.
 
-- [ ] **M.1** Research (blocking, in-repo sources only — no guessed
-  mappings, same discipline as I.1): confirm from the Tech Manual /
-  `os1-144.rom` disassembly exactly what `ESC g`/`ESC G` toggles —
-  which byte range gets reinterpreted, and against which glyph table.
-- [ ] **M.2** Extend `ui/viewport.go`'s escape-state machine (alongside
-  the existing TeleVideo `ESC (`/`ESC )` reverse-video toggle at
-  viewport.go:191–196) with a graphics-mode flag; while set, route
-  byte→rune through the Osborne graphics table instead of ASCII.
-  Reuse/extend `DefaultOsborneGlyphs` rather than duplicating the map.
-- [ ] **M.3** Confirm interaction with the existing low-char (0x00–0x1F)
-  mapping already wired for direct video (Phase C.2) — determine
-  whether M.1's research shows g/G affects a disjoint byte range or
-  overlaps it, and reconcile so both console and direct-video paths
-  agree on one glyph table.
-- [ ] **M.4** Unit tests in `ui/viewport_test.go`: `ESC g` enters
-  graphics mode and subsequent bytes render as the correct glyphs,
-  `ESC G` exits back to normal ASCII rendering.
-- [ ] **M.5** Validation case following the `testdata/video/hello.com`
-  + `video-hello.toml` pattern (Phase C.4): a small fixture emitting
-  `ESC g <bytes> ESC G`, golden-diffed.
+The real gap was glyph-mapping accuracy: `osborneGraphics`
+(`bdos/console.go`) was a best-effort guess because the source
+character-generator ROM wasn't in the repo
+(`reference/Osborne-1/README.md` said as much). Found and verified it:
+`occ-7a3007-00-reva.rom` from
+[archive.org/details/osborne-1-roms](https://archive.org/details/osborne-1-roms),
+confirmed via CRC32 match against MAME's known-good hash for
+`7a3007-00.ud15` (`src/mame/osborne/osborne1.cpp`). Decoded all 32
+graphics-range glyphs (0x00–0x1F) as real 8×10 pixel bitmaps using
+MAME's addressing formula, verified against clean 'A'/'B'/'0'
+letterforms before trusting the graphics range, and manually re-picked
+the closest Unicode glyph for each — 13 of 32 entries changed (e.g.
+0x16 was `◥`, the real bitmap is a solid block → `█`; 0x02/0x0E were
+swapped diagonal quadrants; see `bdos/console.go osborneGraphics` for
+the full per-glyph reasoning). `0x13`/`0x1D` (¼/½) were left as-is —
+those came from an explicit Tech Manual citation, not pixel-shape
+guessing.
 
-Exit: `ESC g`/`ESC G` round-trips correctly through the viewport;
-`docs/osborne1-hardware.md:86` updated to drop g/G from the gap list;
-no regression in the existing green validation matrix.
+- [x] **M.1** Research — see above; ROM added at
+  `reference/Osborne-1/occ-7a3007-00-reva.rom`, documented in that
+  directory's README.
+- [x] **M.2** N/A — no viewport change needed (see scope note above).
+- [x] **M.3** N/A — one glyph table (`osborneGraphics`), one consumer
+  (`consoleWrite`); no direct-video-path duplicate to reconcile against.
+- [x] **M.4** `bdos/console_graphics_test.go`: `ESC g`/`ESC G` toggle
+  round-trip, and pinned assertions for the corrected glyph values.
+- [ ] **M.5** Validation case — not done; the existing unit tests cover
+  the toggle and glyph table directly, and no corpus title exercising
+  `ESC g` in practice has surfaced yet to build a fixture around.
+
+Exit: `ESC g`/`ESC G` verified already-correct behaviorally; glyph
+table corrected against real ROM pixel data instead of guesses;
+`docs/osborne1-hardware.md` and `reference/Osborne-1/README.md` updated
+to match reality; no regression in the existing green validation
+matrix.
 
 ---
 

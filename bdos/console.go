@@ -444,48 +444,58 @@ func rawReadByte() byte {
 }
 
 // Osborne 1 block-graphics characters (codes 0x00–0x1F in ESC g mode).
-// Glyphs identified from the Osborne 1 Technical Manual §5.5 and the
-// character ROM in reference/Osborne-1/os1vid80.rom (128 chars × 10 rows).
 //
-// TODO: these are best-effort Unicode approximations of 8×10 pixel
-// ROM glyphs. Several don't tile seamlessly with neighbours the way
-// the real hardware does (modern terminal cells have a different aspect
-// ratio than the Osborne 1's 8×10 char box). For pixel-accurate banners
-// we'd need a graphical render mode that draws the ROM bitmap directly
-// instead of mapping to Unicode. See README "Known limitations".
+// Glyphs verified against the real character-generator ROM
+// (reference/Osborne-1/occ-7a3007-00-reva.rom, sourced from
+// https://archive.org/details/osborne-1-roms). The dump's two 2048-byte
+// halves are identical and hash to CRC32 0x6c1eab0d, matching MAME's
+// known-good hash for "7a3007-00.ud15" (src/mame/osborne/osborne1.cpp),
+// confirming it's the genuine Osborne 1 52-column character ROM — the
+// ROM reference/Osborne-1/README.md previously noted as unavailable.
+//
+// Each glyph is an 8×10 pixel bitmap at ROM address (row<<7)|(code&0x7f)
+// (MAME's draw_rows addressing; verified by decoding 'A'/'B'/'0' and
+// confirming clean, recognizable letterforms before trusting the
+// graphics range). Table entries below are the closest single Unicode
+// block/box-drawing glyph to each decoded bitmap — still approximations
+// (no Unicode glyph tiles a 8×10 cell exactly the way the ROM bitmap
+// does), but now checked against real pixel data rather than guessed.
+// 0x13/0x1D keep their previous ¼/½ assignments, which came from an
+// explicit citation in the Osborne 1 Technical Manual §5.5 rather than
+// pixel-shape matching.
 var osborneGraphics = [...]rune{
-	0x00: '□', // hollow box outline
-	0x01: '▌', // left half block
-	0x02: '▚', // diagonal: top-right + bottom-left filled
-	0x03: '▟', // top-right + bottom both halves
-	0x04: '▐', // right half block (rightmost column)
-	0x05: '▜', // top + bottom-right filled
-	0x06: '▖', // small lower-left
-	0x07: '▗', // small lower-right
-	0x08: '◣', // lower-left triangle
-	0x09: '┐', // upper-right corner
-	0x0A: '◢', // lower-right triangle
-	0x0B: '│', // vertical line
-	0x0C: '┼', // cross
-	0x0D: '·', // center dot
-	0x0E: '╲', // back-diagonal
-	0x0F: '┬', // T (top horiz + down)
-	0x10: '┤', // right tee
-	0x11: '▙', // top + left-bottom
-	0x12: '▘', // upper-left
+	0x00: '□', // hollow box outline (border on, interior off)
+	0x01: '▌', // left half block (full-height left 4 cols)
+	0x02: '▞', // quadrant upper-right + lower-left
+	0x03: '▟', // quadrant upper-right + lower-left + lower-right
+	0x04: '▐', // right half block (full-height right 4 cols)
+	0x05: '▜', // quadrant upper-left + upper-right + lower-right
+	0x06: '▖', // quadrant lower-left only
+	0x07: '▗', // quadrant lower-right only
+	0x08: '◣', // lower-left filled triangle
+	0x09: '├', // full-height vertical + right branch (mid rows)
+	0x0A: '◢', // lower-right filled triangle
+	0x0B: '│', // vertical line (full height, centered)
+	0x0C: '┼', // cross (full-width mid bar + full-height stem)
+	0x0D: '●', // filled diamond/hexagon blob, not a single dot
+	0x0E: '▚', // quadrant upper-left + lower-right (diagonal block)
+	0x0F: '┬', // T pointing down (full-width top bar + lower stem)
+	0x10: '▄', // lower-biased partial fill; no exact box-drawing match
+	0x11: '▛', // quadrant upper-left + upper-right + lower-left
+	0x12: '▘', // quadrant upper-left only
 	0x13: '¼', // explicitly "1/4" in the Osborne manual
-	0x14: '◤', // upper-left triangle
-	0x15: '╱', // forward-diagonal
-	0x16: '◥', // upper-right triangle
-	0x17: '▝', // upper-right small
-	0x18: '─', // horizontal line
-	0x19: '◤', // upper-left filled triangle (similar to 0x14)
-	0x1A: '▛', // top + left-bottom + left-mid
-	0x1B: '━', // heavy horizontal mid-line
-	0x1C: '├', // left tee
+	0x14: '▝', // quadrant upper-right only
+	0x15: '◥', // upper-right filled triangle
+	0x16: '█', // solid full block (all 8×10 pixels on)
+	0x17: '▀', // upper half block (full-width top 5 rows)
+	0x18: '▄', // lower half block (full-width bottom 5 rows)
+	0x19: '◤', // upper-left filled triangle
+	0x1A: '▙', // quadrant upper-left + lower-left + lower-right
+	0x1B: '━', // heavy horizontal mid-band (rows 3-6)
+	0x1C: '├', // vertical stub (rows 0-6) + right branch (mid rows)
 	0x1D: '½', // explicitly "1/2" in the Osborne manual
-	0x1E: '┴', // bottom tee
-	0x1F: '┘', // bottom-right corner
+	0x1E: '┴', // T pointing up (stem above + full-width bar)
+	0x1F: '┴', // T pointing up, asymmetric bar; no exact box-drawing match
 }
 
 // ADM-3A → ANSI output translation state machine.
