@@ -34,9 +34,10 @@ const (
 
 // fn49: Get/Set System Control Block
 // Entry: DE = address of 2-byte parameter block [offset, mode]
-//   mode=0xFF: read SCB byte at offset → A and L
-//   mode=0x00: set SCB byte (ignored in emulator)
-//   other: set byte to mode, return old value
+//
+//	mode=0xFF: read SCB byte at offset → A and L
+//	mode=0x00: set SCB byte (ignored in emulator)
+//	other: set byte to mode, return old value
 func (b *BDOS) fnSCB() {
 	addr := b.de()
 	offset := b.mem.Read(addr)
@@ -157,9 +158,11 @@ func (b *BDOS) fnSetMultiSectorCount() {
 }
 
 // fn45: Set BDOS Error Mode — E = mode.
-//   E = 0xFE → return-and-display
-//   E = 0xFF → return-only (no message, no abort)
-//   else      → display-and-terminate (default)
+//
+//	E = 0xFE → return-and-display
+//	E = 0xFF → return-only (no message, no abort)
+//	else      → display-and-terminate (default)
+//
 // Amber's BDOS always behaves as if mode == 0xFF (returns A=0xFF on error,
 // never displays or terminates). We accept the new mode in errorMode so a
 // future BDOS error pass can honour it.
@@ -249,10 +252,11 @@ func (b *BDOS) fnSetDateTime() {
 
 // fn105: Get Date and Time
 // DE → address of 5-byte date/time buffer to fill:
-//   bytes 0-1: days since Dec 31, 1977 (little-endian word)
-//   byte 2:    hour (BCD)
-//   byte 3:    minute (BCD)
-//   byte 4:    second (BCD)
+//
+//	bytes 0-1: days since Dec 31, 1977 (little-endian word)
+//	byte 2:    hour (BCD)
+//	byte 3:    minute (BCD)
+//	byte 4:    second (BCD)
 func (b *BDOS) fnGetDateTime() {
 	now := time.Now()
 	days := cpmDays(now)

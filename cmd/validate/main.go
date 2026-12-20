@@ -29,17 +29,17 @@ import (
 )
 
 type Case struct {
-	Name       string   `toml:"name"`
-	Config     string   `toml:"config"`
-	Run        string   `toml:"run"`    // path to a .COM to run directly via -run
-	Input      string   `toml:"input"`
-	Golden     string   `toml:"golden"`
-	TimeoutSec int      `toml:"timeout_sec"`
-	StripANSI  bool     `toml:"strip_ansi"`
-	Contains   []string `toml:"contains"`
-	SkipReason string   `toml:"skip"`
-	RawInput   bool     `toml:"raw_input"`     // skip auto \n → \r\n
-	AllowTimeout bool   `toml:"allow_timeout"` // treat timeout as soft (still diff captured output)
+	Name         string   `toml:"name"`
+	Config       string   `toml:"config"`
+	Run          string   `toml:"run"` // path to a .COM to run directly via -run
+	Input        string   `toml:"input"`
+	Golden       string   `toml:"golden"`
+	TimeoutSec   int      `toml:"timeout_sec"`
+	StripANSI    bool     `toml:"strip_ansi"`
+	Contains     []string `toml:"contains"`
+	SkipReason   string   `toml:"skip"`
+	RawInput     bool     `toml:"raw_input"`     // skip auto \n → \r\n
+	AllowTimeout bool     `toml:"allow_timeout"` // treat timeout as soft (still diff captured output)
 
 	// Scratch disk images materialised before the run and deleted after,
 	// so write-path cases never dirty committed fixtures.

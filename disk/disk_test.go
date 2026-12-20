@@ -123,4 +123,3 @@ func TestDirEntryNoExt(t *testing.T) {
 		t.Errorf("FullName = %q, want %q", got, "README")
 	}
 }
-

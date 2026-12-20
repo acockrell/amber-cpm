@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	z80pkg "github.com/acockrell/amber-z80"
 )
 
 // startEmu runs a tiny emulated loop on its own goroutine: a 3-byte

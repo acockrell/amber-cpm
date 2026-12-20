@@ -27,8 +27,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	z80pkg "github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	z80pkg "github.com/acockrell/amber-z80"
 )
 
 // Controller mediates between socket handlers and the emulator goroutine.
@@ -45,7 +45,7 @@ type Controller struct {
 
 	// Emulator-goroutine-owned state (only touched inside Gate).
 	paused   bool
-	stepLeft int  // instructions to run before re-pausing
+	stepLeft int // instructions to run before re-pausing
 	sample   *pcSample
 	steps    uint64 // total instructions gated since start
 

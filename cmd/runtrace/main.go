@@ -1,16 +1,18 @@
 // runtrace runs a .COM and traces Z80 execution.
 //
 // Three input modes:
-//   -img + -com   : load NAME.COM from a CP/M disk image
-//   -path FILE    : load FILE directly from the host filesystem
-//   -drive DIR    : mount DIR as hostfs drive A, then -com NAME loads NAME.COM
+//
+//	-img + -com   : load NAME.COM from a CP/M disk image
+//	-path FILE    : load FILE directly from the host filesystem
+//	-drive DIR    : mount DIR as hostfs drive A, then -com NAME loads NAME.COM
 //
 // Three trace modes (combine as needed):
-//   -n N          : trace the first N instructions from PC=0x0100
-//   -tail N       : keep a ring buffer of the last N instructions and dump it
-//                   on halt — perfect for "what was running just before it died?"
-//   -after-bdos N : skip the first N BDOS calls, then start per-instruction trace
-//                   (useful when a program prints a lot before the interesting bit)
+//
+//	-n N          : trace the first N instructions from PC=0x0100
+//	-tail N       : keep a ring buffer of the last N instructions and dump it
+//	                on halt — perfect for "what was running just before it died?"
+//	-after-bdos N : skip the first N BDOS calls, then start per-instruction trace
+//	                (useful when a program prints a lot before the interesting bit)
 //
 // Default behavior with no instruction-tracing flag: just run to halt, log
 // every BDOS call (same as amber -trace), no instruction-level trace.
@@ -26,19 +28,19 @@ import (
 
 	"github.com/acockrell/amber-cpm/bdos"
 	"github.com/acockrell/amber-cpm/bios"
-	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
 	"github.com/acockrell/amber-cpm/memory"
+	"github.com/acockrell/amber-z80"
 )
 
 func main() {
-	imgPath   := flag.String("img", "", "disk image path (use with -com)")
+	imgPath := flag.String("img", "", "disk image path (use with -com)")
 	drivePath := flag.String("drive", "", "host directory to mount as drive A (use with -com)")
-	comName   := flag.String("com", "", "COM file name on the mounted drive (e.g. LADCONF)")
-	rawPath   := flag.String("path", "", "load this file from host filesystem at 0x0100 (no drive)")
-	tail      := flag.String("tail", "", "command tail to place at 0x0080 (e.g. \"2\" for \"LADCONF 2\")")
-	maxSteps  := flag.Int("n", 0, "trace the first N instructions (0 = run to halt without per-step trace)")
-	tailRing  := flag.Int("tail-ring", 0, "keep ring buffer of last N instructions; dump on halt")
+	comName := flag.String("com", "", "COM file name on the mounted drive (e.g. LADCONF)")
+	rawPath := flag.String("path", "", "load this file from host filesystem at 0x0100 (no drive)")
+	tail := flag.String("tail", "", "command tail to place at 0x0080 (e.g. \"2\" for \"LADCONF 2\")")
+	maxSteps := flag.Int("n", 0, "trace the first N instructions (0 = run to halt without per-step trace)")
+	tailRing := flag.Int("tail-ring", 0, "keep ring buffer of last N instructions; dump on halt")
 	afterBDOS := flag.Int("after-bdos", 0, "start per-instruction trace only after N BDOS calls")
 	traceBIOS := flag.Bool("trace-bios", false, "log BIOS jump-table port hits to stderr")
 	sysTracks := flag.Int("sys", 3, "system tracks (when using -img)")
@@ -52,7 +54,7 @@ func main() {
 	}
 
 	mem := memory.New()
-	z80  := z80.New(mem)
+	z80 := z80.New(mem)
 	z80.Reset()
 
 	b := bdos.New("2.2", z80, mem, func() { z80.Halted = true })

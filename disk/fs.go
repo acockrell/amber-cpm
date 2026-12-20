@@ -10,22 +10,22 @@ import (
 // These describe filesystem layout and are either read from the disk image
 // or derived from geometry for standard formats.
 type DiskParams struct {
-	SPT        int // logical sectors per track (128-byte records)
-	BSH        int // block shift factor (block size = 128 << BSH)
-	BLM        int // block mask = (1 << BSH) - 1
-	EXM        int // extent mask
-	DSM        int // total allocation blocks - 1
-	DRM        int // total directory entries - 1
-	AL0, AL1   byte
-	CKS        int // checksum vector size
-	OFF        int // reserved (system) tracks
-	PSH        int // physical sector shift (physical sector size = 128 << PSH)
-	PHM        int // physical sector mask
-	BigBlocks  bool // true if DSM > 255 (16-bit block pointers in AL field)
+	SPT       int // logical sectors per track (128-byte records)
+	BSH       int // block shift factor (block size = 128 << BSH)
+	BLM       int // block mask = (1 << BSH) - 1
+	EXM       int // extent mask
+	DSM       int // total allocation blocks - 1
+	DRM       int // total directory entries - 1
+	AL0, AL1  byte
+	CKS       int  // checksum vector size
+	OFF       int  // reserved (system) tracks
+	PSH       int  // physical sector shift (physical sector size = 128 << PSH)
+	PHM       int  // physical sector mask
+	BigBlocks bool // true if DSM > 255 (16-bit block pointers in AL field)
 	// Skew is the BIOS sector translation table mapping logical 128-byte
 	// record offset within a track to physical sector ID (1-based). Length
 	// equals SPT. nil/empty means 1:1 (logical N → physical ID N+1).
-	Skew       []int
+	Skew []int
 }
 
 // BlockSize returns the allocation block size in bytes.
@@ -153,10 +153,10 @@ type DirEntry struct {
 	Status byte
 	Name   [8]byte
 	Ext    [3]byte
-	EX     byte   // extent number low
-	S1     byte   // last record byte count (CP/M 3)
-	S2     byte   // extent number high
-	RC     byte   // record count in this extent
+	EX     byte // extent number low
+	S1     byte // last record byte count (CP/M 3)
+	S2     byte // extent number high
+	RC     byte // record count in this extent
 	AL     [16]byte
 }
 
@@ -236,7 +236,7 @@ func (e *DirEntry) Blocks(bigBlocks bool) []int {
 
 // Timestamp holds a CP/M 3 date/time stamp (from a 0x21 status entry).
 type Timestamp struct {
-	Date   time.Time
+	Date    time.Time
 	HasTime bool
 }
 

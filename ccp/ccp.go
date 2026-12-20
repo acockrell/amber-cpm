@@ -9,11 +9,11 @@ import (
 	"github.com/acockrell/amber-cpm/bdos"
 	"github.com/acockrell/amber-cpm/bios"
 	"github.com/acockrell/amber-cpm/debug"
-	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
 	"github.com/acockrell/amber-cpm/hw"
 	"github.com/acockrell/amber-cpm/memory"
 	"github.com/acockrell/amber-cpm/ui"
+	"github.com/acockrell/amber-z80"
 )
 
 const (
@@ -26,19 +26,19 @@ const (
 
 // CCP is the Console Command Processor.
 type CCP struct {
-	bdos         *bdos.BDOS
-	diskIO       *bios.DiskIO
-	cpu          *z80.CPU
-	mem          *memory.Memory
-	screen       *ui.Screen
-	inputRouter  *bdos.InputRouter
-	menuRender   func() // called after operator console closes to repaint menu bar
-	menuTrigger  func() // called when menu key pressed (polling path)
-	cpuHz        float64 // throttle target in Hz (0 = no throttle)
-	dbg          *debug.Controller // optional -debug-socket gate
-	irq          *hw.IRQTick       // optional periodic interrupt (Osborne 60 Hz)
-	columns      int               // display width for built-in command layout
-	quit         bool
+	bdos        *bdos.BDOS
+	diskIO      *bios.DiskIO
+	cpu         *z80.CPU
+	mem         *memory.Memory
+	screen      *ui.Screen
+	inputRouter *bdos.InputRouter
+	menuRender  func()            // called after operator console closes to repaint menu bar
+	menuTrigger func()            // called when menu key pressed (polling path)
+	cpuHz       float64           // throttle target in Hz (0 = no throttle)
+	dbg         *debug.Controller // optional -debug-socket gate
+	irq         *hw.IRQTick       // optional periodic interrupt (Osborne 60 Hz)
+	columns     int               // display width for built-in command layout
+	quit        bool
 }
 
 // SetColumns tells the CCP the display width so built-ins (DIR) fit
@@ -82,7 +82,9 @@ func New(b *bdos.BDOS, diskIO *bios.DiskIO, z80 *z80.CPU, mem *memory.Memory,
 // addrAutoCmd is the Osborne 1 CP/M 2.2 default-command buffer.
 // Period programs like AUTOST write a length-prefixed command string here
 // before warm-booting; the CCP picks it up and executes it.
-//   [length:1] [chars:length] [terminator:1]
+//
+//	[length:1] [chars:length] [terminator:1]
+//
 // Real Osborne CP/M 2.2 v1.4 layout: CCP at 0xCB00 (Tech Manual p.7 —
 // docs/osborne1-hardware.md), default-command buffer at CCP+7.
 const addrAutoCmd = uint16(0xCB07)
@@ -432,7 +434,6 @@ func (c *CCP) driveSlots() []ui.DriveSlot {
 	}
 	return slots
 }
-
 
 // splitCommand splits "CMD ARGS" into ("CMD", "ARGS").
 func splitCommand(line string) (string, string) {

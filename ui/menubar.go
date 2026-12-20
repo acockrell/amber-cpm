@@ -10,7 +10,7 @@ import (
 // menuAction is a single item in a dropdown menu.
 type menuAction struct {
 	label  string
-	sep    bool     // true = render as a separator line, not selectable
+	sep    bool // true = render as a separator line, not selectable
 	action func()
 }
 

@@ -13,11 +13,11 @@ import (
 
 func main() {
 	imgPath := flag.String("img", "", "disk image")
-	name    := flag.String("file", "", "filename (e.g. DATE.COM)")
-	sysTrk  := flag.Int("sys", 0, "system tracks (0=auto)")
+	name := flag.String("file", "", "filename (e.g. DATE.COM)")
+	sysTrk := flag.Int("sys", 0, "system tracks (0=auto)")
 	hexDump := flag.Bool("hex", false, "hex dump instead of raw")
-	offset  := flag.Int("off", 0, "start offset for hex dump")
-	length  := flag.Int("len", 64, "bytes to hex dump")
+	offset := flag.Int("off", 0, "start offset for hex dump")
+	length := flag.Int("len", 64, "bytes to hex dump")
 	flag.Parse()
 
 	if *imgPath == "" || *name == "" {

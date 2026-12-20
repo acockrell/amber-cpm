@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	"github.com/acockrell/amber-z80"
 )
 
 // TestFn7Fn8PersonalitySplit pins down that the personality refactor
@@ -15,12 +15,12 @@ import (
 // CP/M 3:   fn 7 = Auxiliary Input Status, fn 8 = Auxiliary Output Status.
 //
 // We verify two things per fn:
-//   1. The dispatch table points at different handler functions between
-//      the two personalities (the wiring is actually distinct).
-//   2. The observed return value differs in at least one of the two fns,
-//      proving the dispatch actually fires the right handler at runtime
-//      rather than the wiring being technically distinct but behaviourally
-//      identical.
+//  1. The dispatch table points at different handler functions between
+//     the two personalities (the wiring is actually distinct).
+//  2. The observed return value differs in at least one of the two fns,
+//     proving the dispatch actually fires the right handler at runtime
+//     rather than the wiring being technically distinct but behaviourally
+//     identical.
 func TestFn7Fn8PersonalitySplit(t *testing.T) {
 	cpm22 := NewCPM22()
 	cpm3 := NewCPM3()

@@ -57,8 +57,8 @@ func TestViewport_CursorMovement(t *testing.T) {
 
 func TestViewport_EraseDisplay(t *testing.T) {
 	v, _ := newTestVP(t, 4, 2)
-	v.Write([]byte("ABCDEFGH"))           // fills both rows
-	v.Write([]byte("\x1b[2J\x1b[1;1H"))   // clear all + home
+	v.Write([]byte("ABCDEFGH"))         // fills both rows
+	v.Write([]byte("\x1b[2J\x1b[1;1H")) // clear all + home
 	for i, c := range v.cells {
 		if c.r != ' ' {
 			t.Fatalf("cell %d not blanked: %q", i, c.r)
@@ -153,9 +153,9 @@ func TestViewport_SetOriginRepaints(t *testing.T) {
 
 func TestViewport_ScrollOnLF(t *testing.T) {
 	v, _ := newTestVP(t, 3, 2)
-	v.Write([]byte("ABC"))           // fills row 0
-	v.Write([]byte("\r\nDEF"))       // row 1
-	v.Write([]byte("\r\nGHI"))       // forces scroll, row 1 = GHI
+	v.Write([]byte("ABC"))     // fills row 0
+	v.Write([]byte("\r\nDEF")) // row 1
+	v.Write([]byte("\r\nGHI")) // forces scroll, row 1 = GHI
 	if got := runesOf(v, 0); got != "DEF" {
 		t.Fatalf("row 0 after scroll = %q, want DEF", got)
 	}

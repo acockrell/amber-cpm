@@ -79,7 +79,7 @@ func (m model) pickerView() string {
 	if m.width < 84 {
 		boxWidth = m.width - 4
 	}
-	
+
 	lWidth := (boxWidth - 8) / 2
 	rWidth := (boxWidth - 8) / 2
 
@@ -173,7 +173,7 @@ func (m model) editorView() string {
 
 	rightPane.WriteString(headerStyle.Render("Drive Mounts"))
 	rightPane.WriteString("\n\n")
-	
+
 	drives := m.getSortedDrives()
 	for i, letter := range drives {
 		d := m.curConfig.Drives[letter]
@@ -184,7 +184,7 @@ func (m model) editorView() string {
 		label := "Drive " + strings.ToUpper(letter)
 		rightPane.WriteString(m.renderField(label, val, i, m.activePane == 1))
 	}
-	
+
 	if len(drives) == 0 {
 		rightPane.WriteString(blurredStyle.Render("No drives mounted.\nPress [+] to add."))
 	}
@@ -221,7 +221,7 @@ func (m model) driveEditorView() string {
 
 	s.WriteString(m.renderDriveField("Drive Letter", m.driveLetterInput.View(), 0))
 	s.WriteString(m.renderDriveField("Type", m.driveInput.Type, 1))
-	
+
 	path := m.driveInput.Path
 	if path == "" {
 		path = "(click to select)"
