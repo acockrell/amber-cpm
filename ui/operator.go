@@ -282,6 +282,7 @@ func runepad(s string, n int) string {
 func pickFile(screen *Screen, input <-chan byte, dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		showError(screen, input, fmt.Sprintf("Cannot read %q: %v", dir, err))
 		return ""
 	}
 
@@ -296,6 +297,7 @@ func pickFile(screen *Screen, input <-chan byte, dir string) string {
 		}
 	}
 	if len(files) == 0 {
+		showError(screen, input, fmt.Sprintf("No disk images found in %q", dir))
 		return ""
 	}
 
