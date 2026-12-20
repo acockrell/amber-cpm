@@ -12,8 +12,9 @@ import (
 // Ctrl+\ (0x1C) and Alt+M (ESC M) are intercepted and never forwarded to CP/M.
 //
 // Architecture: two goroutines.
-//   stdinReader — sole reader of os.Stdin, sends raw bytes to rawCh.
-//   dispatcher  — reads rawCh, does ESC timeout logic, fills ch/operatorCh/menuCh.
+//
+//	stdinReader — sole reader of os.Stdin, sends raw bytes to rawCh.
+//	dispatcher  — reads rawCh, does ESC timeout logic, fills ch/operatorCh/menuCh.
 //
 // This avoids the goroutine-leak race in the single-goroutine+spawn design.
 type InputRouter struct {

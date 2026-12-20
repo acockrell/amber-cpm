@@ -3,8 +3,8 @@ package bdos
 import (
 	"testing"
 
-	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	"github.com/acockrell/amber-z80"
 )
 
 func TestReturnVersion(t *testing.T) {

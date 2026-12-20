@@ -20,11 +20,11 @@ import (
 // Throttling is the caller's job — call Flush from a tick goroutine
 // or once before process exit (for `-run` mode).
 type OsborneVideo struct {
-	Base    uint16 // start address of video RAM (e.g. 0xF000)
-	Stride  uint16 // bytes per row in video RAM (e.g. 128)
-	Cols    int    // visible columns per row (52 stock, 80 ScreenPak/Executive)
-	Rows    int    // visible rows (24)
-	Out     io.Writer
+	Base   uint16 // start address of video RAM (e.g. 0xF000)
+	Stride uint16 // bytes per row in video RAM (e.g. 128)
+	Cols   int    // visible columns per row (52 stock, 80 ScreenPak/Executive)
+	Rows   int    // visible rows (24)
+	Out    io.Writer
 
 	mu     sync.Mutex
 	shadow []byte // Cols*Rows cells

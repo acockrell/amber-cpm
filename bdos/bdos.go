@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/acockrell/amber-cpm/bios"
-	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
 	"github.com/acockrell/amber-cpm/memory"
+	"github.com/acockrell/amber-z80"
 )
 
 // BDOS holds all state for the CP/M operating system layer.

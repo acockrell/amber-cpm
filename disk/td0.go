@@ -34,12 +34,12 @@ type td0TrackHdr struct {
 
 // TD0 sector header (6 bytes)
 type td0SectorHdr struct {
-	Cylinder   byte
-	Head       byte
-	SectorID   byte
-	SizeCode   byte
-	Flags      byte
-	CRC        byte
+	Cylinder byte
+	Head     byte
+	SectorID byte
+	SizeCode byte
+	Flags    byte
+	CRC      byte
 }
 
 func OpenTD0(path string, readOnly bool) (*td0Image, error) {

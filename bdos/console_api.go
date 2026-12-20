@@ -50,4 +50,3 @@ func PollConsoleByte() (byte, bool) {
 	}
 	return 0, false
 }
-

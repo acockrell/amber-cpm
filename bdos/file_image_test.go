@@ -4,9 +4,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/disk"
 	"github.com/acockrell/amber-cpm/memory"
+	"github.com/acockrell/amber-z80"
 )
 
 // mountBlankImageDrive mounts a freshly-formatted (0xE5-filled) Osborne

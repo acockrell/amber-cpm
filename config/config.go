@@ -8,7 +8,7 @@ import (
 )
 
 type DriveConfig struct {
-	Type         string   `toml:"type"`          // imd | td0 | img | hostfs
+	Type         string   `toml:"type"` // imd | td0 | img | hostfs
 	Path         string   `toml:"path"`
 	ReadOnly     bool     `toml:"readonly"`
 	Geometry     Geometry `toml:"geometry"`      // optional; required for raw img hard disks

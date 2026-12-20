@@ -95,7 +95,7 @@ func (m *model) refreshPicker(highlightDir string) {
 
 	// Default to top
 	m.pickerDirIdx = 0
-	
+
 	// If we are coming back from a sub-dir, find it in the list and highlight it
 	if highlightDir != "" {
 		for i, dir := range m.pickerDirs {
@@ -112,7 +112,7 @@ func (m *model) refreshPicker(highlightDir string) {
 	if m.pickerFileIdx >= len(m.pickerFiles) {
 		m.pickerFileIdx = max(0, len(m.pickerFiles)-1)
 	}
-	
+
 	m.pickerDirOff = 0
 	m.pickerFileOff = 0
 }

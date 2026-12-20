@@ -39,7 +39,7 @@ var (
 
 	// Layout Styles
 	docStyle = lipgloss.NewStyle().Padding(1, 2)
-	
+
 	paneStyle = lipgloss.NewStyle().
 			Border(lipgloss.NormalBorder()).
 			BorderForeground(lipgloss.Color("63")).
@@ -116,20 +116,20 @@ type model struct {
 	errorMsg   string
 
 	// Drive Editor state
-	editingDrive string // "a", "b", "c", ...
-	driveInput   config.DriveConfig
-	driveFocus   int // 0: letter, 1: type, 2: path, 3: readonly, 4: system tracks, 5: tracks, 6: heads, 7: sectors, 8: size, 9: done
-	driveInputs  []textinput.Model
+	editingDrive     string // "a", "b", "c", ...
+	driveInput       config.DriveConfig
+	driveFocus       int // 0: letter, 1: type, 2: path, 3: readonly, 4: system tracks, 5: tracks, 6: heads, 7: sectors, 8: size, 9: done
+	driveInputs      []textinput.Model
 	driveLetterInput textinput.Model
 
 	// File Picker state
-	pickerPath      string
-	pickerDirs      []string
-	pickerFiles     []string
-	pickerDirIdx    int
-	pickerFileIdx   int
-	pickerDirOff    int // Scroll offset for dirs
-	pickerFileOff   int // Scroll offset for files
-	pickerActive    int // 0: Dirs, 1: Files
-	diskInsight     string
+	pickerPath    string
+	pickerDirs    []string
+	pickerFiles   []string
+	pickerDirIdx  int
+	pickerFileIdx int
+	pickerDirOff  int // Scroll offset for dirs
+	pickerFileOff int // Scroll offset for files
+	pickerActive  int // 0: Dirs, 1: Files
+	diskInsight   string
 }

@@ -3,8 +3,8 @@ package bdos
 import (
 	"testing"
 
-	"github.com/acockrell/amber-z80"
 	"github.com/acockrell/amber-cpm/memory"
+	"github.com/acockrell/amber-z80"
 )
 
 // Phase A.3 — pin 2.2-personality-specific behaviour. The bdos package

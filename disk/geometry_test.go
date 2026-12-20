@@ -11,11 +11,11 @@ func TestGuessGeometry(t *testing.T) {
 		want  bool
 		label string
 	}{
-		{10 * 1024 * 1024, true, "~10MB"},   // Kaypro 10
+		{10 * 1024 * 1024, true, "~10MB"}, // Kaypro 10
 		{5 * 1024 * 1024, true, "~5MB"},
 		{20 * 1024 * 1024, true, "~20MB"},
-		{200 * 1024, false, ""},               // small floppy, no match
-		{500 * 1024 * 1024, false, ""},        // too large
+		{200 * 1024, false, ""},        // small floppy, no match
+		{500 * 1024 * 1024, false, ""}, // too large
 	}
 	for _, c := range cases {
 		f, err := os.CreateTemp("", "amber-geom-*.img")

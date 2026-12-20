@@ -80,9 +80,9 @@ func (s *Screen) Reset() {
 		return
 	}
 	fmt.Fprintf(os.Stdout, "\033[1;%dr", s.Height) // full scroll region
-	fmt.Fprintf(os.Stdout, "\033[1;1H")             // move to top
-	fmt.Fprint(os.Stdout, "\033[K")                 // clear menu row
-	fmt.Fprintf(os.Stdout, "\033[%d;1H", s.Height)  // leave cursor at bottom
+	fmt.Fprintf(os.Stdout, "\033[1;1H")            // move to top
+	fmt.Fprint(os.Stdout, "\033[K")                // clear menu row
+	fmt.Fprintf(os.Stdout, "\033[%d;1H", s.Height) // leave cursor at bottom
 }
 
 // OnResize installs a SIGWINCH handler that calls fn whenever the terminal
@@ -133,4 +133,3 @@ func (s *Screen) WriteMenuBar(line string) {
 	fmt.Fprint(os.Stdout, "\033[K")
 	s.restoreCursor()
 }
-

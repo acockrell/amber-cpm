@@ -12,13 +12,13 @@ package disk
 import "errors"
 
 const (
-	lzN         = 4096                       // ring buffer size
-	lzF         = 60                         // lookahead buffer size
-	lzThreshold = 2                          // minimum match length encoded as 0
-	lzNChar     = 256 - lzThreshold + lzF    // 314 symbols
-	lzT         = lzNChar*2 - 1              // 627 tree nodes
-	lzR         = lzT - 1                    // root index
-	lzMaxFreq   = 0x8000                     // freq rescale threshold
+	lzN         = 4096                    // ring buffer size
+	lzF         = 60                      // lookahead buffer size
+	lzThreshold = 2                       // minimum match length encoded as 0
+	lzNChar     = 256 - lzThreshold + lzF // 314 symbols
+	lzT         = lzNChar*2 - 1           // 627 tree nodes
+	lzR         = lzT - 1                 // root index
+	lzMaxFreq   = 0x8000                  // freq rescale threshold
 )
 
 // Static position-code tables, generated from the run-length spec below.
