@@ -19,6 +19,8 @@ make fmt         # gofmt all source
 make tidy        # tidy go.mod/go.sum
 make run         # build and run with default config
 make zexall      # run Zexall Z80 validation suite
+make validate    # period-software validation matrix (cmd/validate, golden snapshots)
+make build-tools # build amber-config and the cmd/ helper tools
 ```
 
 Run a single test package:
@@ -51,6 +53,8 @@ main.go
   │                    plane) + 60 Hz IRQ tick — docs/osborne1-hardware.md
   ├── debug/      -debug-socket live inspection (regs, mem, pause/step,
   │                    pcsample, watch) — the fidelity-debugging workhorse
+  ├── cmd/        helper tools: amber-config (TUI config editor), diskinfo,
+  │                    extract, mkscratch, runtrace, validate
   └── ui/         TUI: menu bar, CP/M viewport, separator, status bar,
                        operator console, file picker, splash (menubar.go,
                        screen.go, viewport.go, operator.go, splash.go)
